@@ -1,0 +1,307 @@
+// Keyfall rules. The same file runs in the browser (bot games) and on the server (online games).
+(function(root){
+const W = typeof module!=="undefined" ? require("./words.js") : {WORDS:KF_WORDS,HARD:KF_HARD};
+const MAX=12, DELAY=3, BANKMAX=6, WINDOW=.8, COOL=8;
+const CMDS=["fire","wall","fog","mirror","bomb","swap"];
+const KINDS=["shield","small","big"];
+const sample=l=>l[Math.random()*l.length|0];
+const isCmd=v=>v!==""&&CMDS.some(c=>c.startsWith(v));
+const heat=p=>1+Math.min(p.age,20)/20;
+const usable=w=>!CMDS.some(c=>w.startsWith(c));
+
+function cleanList(text){
+  return [...new Set(String(text||"").toLowerCase().split(/[^a-z]+/))].filter(w=>w.length>=2&&w.length<=20&&usable(w));
+}
+function makePools(text){
+  const words=cleanList(text);
+  if(words.length<12){
+    const all=W.WORDS.filter(usable);
+    return {all,small:all.filter(w=>w.length<=4),shield:all.filter(w=>w.length>=5&&w.length<=7),big:W.HARD.filter(usable)};
+  }
+  const by=[...words].sort((a,b)=>a.length-b.length),n=Math.floor(by.length/3);
+  return {all:words,small:by.slice(0,n),shield:by.slice(n,-n),big:by.slice(-n)};
+}
+
+// What a player is visibly typing. Works on the live game and on the copy the server sends.
+function watchOf(p){
+  if(p.watch!==undefined)return p.watch;
+  const v=p.typed;
+  if(!v||p.fog>0)return null;
+  const list=[];
+  if(p.stack.length)list.push(["dig",p.stack[0]]);
+  for(const k of KINDS)list.push([k,p.hand[k]]);
+  const hit=list.find(([,w])=>w.startsWith(v));
+  if(hit)return {kind:hit[0],word:hit[1],n:v.length};
+  const cmd=CMDS.find(c=>c.startsWith(v));
+  return cmd?{kind:"cmd",word:cmd,n:v.length}:null;
+}
+function choices(players,i){
+  const p=players[i],list=[];
+  if(p.stack.length)list.push(["dig",p.stack[0]]);
+  for(const k of KINDS)list.push([k,p.hand[k]]);
+  const t=players[p.target];
+  if(t&&!t.dead){const w=watchOf(t);if(w&&w.kind==="big"&&w.n>=2)list.push(["steal",w.word])}
+  return list;
+}
+
+// roster: [{name, team, wpm}] where wpm is set for bots only; ghost: recorded events
+function createGame(roster,customText){
+  const pools=makePools(customText);
+  const pick=()=>sample(pools.all);
+  function deal(hot=0){
+    const used=[];
+    const take=(list,test=()=>true)=>{
+      const fresh=w=>!used.includes(w[0]);
+      let c=list.filter(w=>fresh(w)&&test(w));if(!c.length)c=list.filter(fresh);
+      const w=sample(c.length?c:list);used.push(w[0]);return w;
+    };
+    return {shield:take(pools.shield),small:take(pools.small),big:take(pools.big,w=>w.length>=Math.min(14,8+hot*2))};
+  }
+  const players=roster.map((r,i)=>({i,name:r.name,team:r.team,wpm:r.wpm||0,ghost:r.ghost||null,bot:!!(r.wpm||r.ghost),
+    stack:[],pending:[],hand:deal(),typed:"",live:false,dirty:false,resets:0,target:-1,msg:"",
+    charge:0,bank:0,age:0,banking:false,armor:0,combo:0,best:0,b2b:0,hot:0,sent:0,chars:0,keys:0,errs:0,
+    wall:0,cool:0,mir:0,mirCool:0,bomb:null,bombCool:0,fog:0,fogCool:0,swapped:false,boost:0,mult:1,
+    dead:false,place:0,log:[],ai:{plan:null,acc:0,goal:4,seen:"",gi:0,gprev:0,retarget:0}}));
+  const g={players,time:0,over:false,winner:null,fx:[]};
+
+  const skill=p=>Math.max(0,Math.min(1,((p.wpm||45)-20)/100));
+  const enemies=p=>players.filter(o=>o.team!==p.team&&!o.dead);
+  const say=(p,m)=>{p.msg=m};
+  const retarget=p=>{const e=enemies(p);p.target=e.length?sample(e).i:-1};
+  players.forEach(p=>{const e=enemies(p);p.target=e.length?e[p.i%e.length].i:-1});
+
+  const clearTyped=p=>{p.typed="";p.live=false;p.dirty=false;p.resets++;p.ai.plan=null};
+  // if the word someone was typing disappears, reset them without counting a typo
+  function dropOrphans(){
+    for(const p of players)if(p.live&&!isCmd(p.typed)&&!choices(players,p.i).some(([,w])=>w.startsWith(p.typed)))clearTyped(p);
+  }
+  function cancel(p,lines){
+    while(lines&&p.pending.length){const n=Math.min(lines,p.pending[0].n);p.pending[0].n-=n;lines-=n;if(!p.pending[0].n)p.pending.shift()}
+    return lines;
+  }
+  function bounce(p,o,n,banked){
+    if(!o||o.dead)return;
+    o.pending.push({n,t:DELAY,banked,from:p.i});p.sent+=n;g.fx.push({from:p.i,to:o.i,n});say(p,"REFLECTED "+n);
+  }
+  function reward(p,banked){p.boost=banked?4:2;p.mult=banked?3:2;say(p,`BLOCKED! x${p.mult} for ${p.boost}`)}
+  function attack(p,o,lines,banked){
+    lines=cancel(p,lines);
+    if(!lines||!o||o.dead)return 0;
+    p.sent+=lines;g.fx.push({from:p.i,to:o.i,n:lines});
+    if(o.bot&&!o.ghost&&banked&&!p.fog){
+      if(!o.mirCool&&Math.random()<.03+.22*skill(o))mirror(o);
+      else if(!o.cool&&Math.random()<.1+.55*skill(o))wall(o);
+    }
+    const sent=lines;
+    if(o.mir>0){o.mir=0;bounce(o,p,lines,banked)}
+    else if(o.wall>0){o.wall=0;reward(o,banked)}
+    else{
+      const soak=Math.min(o.armor,lines);o.armor-=soak;lines-=soak;
+      if(lines)o.pending.push({n:lines,t:DELAY,banked,from:p.i});
+    }
+    return sent;
+  }
+  function wall(p){
+    if(p.cool>0)return say(p,"wall recharging");
+    p.cool=COOL;
+    const fresh=p.pending.filter(x=>DELAY-x.t<=WINDOW);
+    if(fresh.length){p.pending=p.pending.filter(x=>!fresh.includes(x));reward(p,fresh.some(x=>x.banked))}
+    else{p.wall=WINDOW;say(p,"WALL up")}
+  }
+  function mirror(p){
+    if(p.mirCool>0)return say(p,"mirror recharging");
+    p.mirCool=12;
+    const fresh=p.pending.filter(x=>DELAY-x.t<=WINDOW/2);
+    p.pending=p.pending.filter(x=>!fresh.includes(x));
+    if(fresh.length)for(const x of fresh)bounce(p,players[x.from],x.n,x.banked);
+    else{p.mir=WINDOW/2;say(p,"MIRROR up")}
+  }
+  function release(p){
+    if(p.bank<1)return say(p,"bank is empty");
+    const n=Math.floor(p.bank*heat(p));p.bank=0;p.age=0;
+    say(p,"FIRE "+n);attack(p,players[p.target],n,true);
+  }
+  function bomb(p){
+    const o=players[p.target];
+    if(p.bombCool>0)return say(p,"bomb recharging");
+    if(!o||o.dead||o.bomb)return say(p,"they already have a bomb");
+    p.bombCool=15;
+    let c=pools.all.filter(w=>w.length>=6&&w.length<=8&&!o.stack.includes(w));
+    const w=sample(c.length?c:pools.all);
+    o.stack.unshift(w);o.bomb={word:w,fuse:6};say(p,"BOMB planted");
+  }
+  function swap(p){
+    const o=players[p.target];
+    if(p.swapped)return say(p,"swap already used");
+    if(!o||o.dead)return;
+    p.swapped=true;
+    [p.stack,o.stack]=[o.stack,p.stack];[p.bomb,o.bomb]=[o.bomb,p.bomb];
+    say(p,"SWAPPED BOARDS");say(o,"BOARDS SWAPPED");
+  }
+  function fog(p){
+    if(p.fogCool>0)return say(p,"fog recharging");
+    p.fog=2;p.fogCool=10;say(p,"FOG");
+  }
+  function dig(p){const w=p.stack.shift();if(p.bomb&&p.bomb.word===w)p.bomb=null}
+  function overheat(p){
+    p.pending.push({n:p.hot+1,t:1,banked:false,from:p.i});p.hot=0;p.combo=0;p.b2b=0;say(p,"OVERHEAT!");
+  }
+  function complete(p,o,word,clean,kind,victimHot){
+    p.chars+=word.length+1;
+    if(clean){p.combo++;p.best=Math.max(p.best,p.combo)}else p.combo=0;
+    if(kind==="shield"){
+      p.hot=0;
+      p.armor=Math.min(4,p.armor+cancel(p,clean?3:2));return say(p,"SHIELD");
+    }
+    let power=kind==="big"?4+p.hot:kind==="steal"?4+victimHot:kind==="small"?1:word.length>=7?1.5:.5;
+    const tags=[];
+    if(kind==="big")p.hot=clean?Math.min(3,p.hot+1):0;else if(kind==="steal")tags.push("STOLE");else p.hot=0;
+    if(clean){
+      power*=1+Math.min(p.combo-1,12)*.1;
+      if(kind==="big"){if(p.b2b){power+=1;tags.push("B2B x"+p.b2b)}p.b2b++}
+    }else{p.b2b=0;power*=.5}
+    power*=1+Math.max(0,g.time-60)/90;
+    if(p.stack.length>=8){power*=1.5;tags.push("LAST STAND")}
+    if(p.boost){power*=p.mult;p.boost--;tags.push("x"+p.mult)}
+    if(p.banking){
+      if(!p.bank)p.age=0;
+      p.bank=Math.min(BANKMAX,p.bank+power);tags.push("banked");
+    }else{
+      p.charge+=power;const lines=Math.floor(p.charge);p.charge-=lines;
+      const out=attack(p,o,lines,false);if(out)tags.push("+"+out);
+    }
+    if(p.combo>1)tags.unshift(p.combo+" combo");
+    say(p,tags.join(" "));
+  }
+
+  function input(i,text){
+    const p=players[i];
+    if(!p||p.dead||g.over)return;
+    const v=String(text).toLowerCase().replace(/[^a-z]/g,"").slice(0,24),prev=p.typed;
+    const list=choices(players,i),live=list.some(([,w])=>w.startsWith(v));
+    if(v.length>prev.length){
+      p.keys++;
+      if(!live&&!isCmd(v)){
+        p.errs++;p.dirty=true;
+        if(g.time>=120)p.stack.push(pick());
+        if(p.bank&&prev.startsWith("fir")&&"fire".startsWith(prev)){p.bank/=2;say(p,"fumbled! half lost")}
+        if(p.hot&&prev&&p.hand.big.startsWith(prev)){overheat(p);p.hand=deal();clearTyped(p);return dropOrphans()}
+      }
+    }
+    p.typed=v;p.live=v!==""&&live;
+    const hit=list.find(([,w])=>w===v);
+    if(hit){
+      const [kind,w]=hit,clean=!p.dirty,o=players[p.target];
+      let victimHot=0;
+      p.typed="";p.live=false;p.dirty=false;
+      if(kind==="dig")dig(p);
+      p.log.push({t:g.time,kind:kind==="steal"?"big":kind,word:w,clean,bank:p.banking});
+      if(kind==="steal"&&o){victimHot=o.hot;o.hot=0;o.hand=deal();clearTyped(o)}
+      complete(p,o,w,clean,kind,victimHot);
+      if(kind!=="dig"&&kind!=="steal")p.hand=deal(p.hot);
+    }else if(CMDS.includes(v)){
+      p.typed="";p.live=false;p.log.push({t:g.time,cmd:v});
+      ({fire:release,wall,mirror,bomb,swap,fog})[v](p);
+    }
+    dropOrphans();
+  }
+
+  // ---- bots: they press keys through the same input() as people ----
+  function plan(p){
+    const a=p.ai,s=skill(p);
+    if(p.ghost){
+      if(a.gi>=p.ghost.length){a.gi=0;a.gprev=0}
+      const e=p.ghost[a.gi++],gap=Math.max(.05,e.t-a.gprev);a.gprev=e.t;
+      let word=e.cmd;
+      if(!e.cmd){
+        p.banking=e.bank;
+        if(e.kind==="dig"&&p.stack.length)word=p.stack[0];
+        else{const k=e.kind==="dig"?"small":e.kind;p.hand[k]=word=e.word}
+      }
+      return {word,cps:word.length/gap,typo:-1};
+    }
+    const o=players[p.target];
+    const incoming=p.pending.reduce((n,x)=>n+x.n,0);
+    let word,kind;
+    if(p.bank>=1&&(p.bank>=a.goal||p.stack.length>8)){word="fire";a.goal=3+Math.random()*3}
+    else if(!p.swapped&&o&&p.stack.length>=8&&p.stack.length-o.stack.length>=4&&Math.random()<.1+.5*s)word="swap";
+    else if(!p.bombCool&&o&&!o.bomb&&Math.random()<.03+.12*s)word="bomb";
+    else{
+      kind=p.bomb?"dig":incoming>=3&&Math.random()<.7?"shield":p.stack.length&&(p.stack.length>=5||Math.random()<.5)?"dig":Math.random()<.15+.45*s?"big":"small";
+      word=kind==="dig"?p.stack[0]:p.hand[kind];
+      if(!p.fogCool&&kind==="big"&&Math.random()<.05+.3*s)fog(p);
+    }
+    const typo=kind&&Math.random()<.18-.14*s?1+(Math.random()*(word.length-1)|0):-1;
+    return {word,kind,typo,cps:p.wpm/12/(kind==="big"?1.35:1)*(.85+Math.random()*.3)};
+  }
+  function bot(p,dt){
+    const a=p.ai,t=players[p.target];
+    if(!p.ghost){
+      if((a.retarget-=dt)<=0){a.retarget=6+Math.random()*8;retarget(p)}
+      const w=t&&!t.dead&&watchOf(t);
+      if(w&&w.kind==="big"&&w.n>=3&&a.seen!==w.word){
+        a.seen=w.word;
+        if(Math.random()<.08+.42*skill(p)){p.typed="";p.live=false;a.plan={word:w.word,kind:"steal",typo:-1,cps:p.wpm/12}}
+      }
+    }
+    if(!a.plan)a.plan=plan(p);
+    a.acc+=dt*a.plan.cps;
+    while(a.acc>=1&&a.plan&&!p.dead&&!g.over){
+      a.acc-=1;
+      const q=a.plan,w=q.word;
+      if(!CMDS.includes(w)&&!choices(players,p.i).some(([,x])=>x===w)){a.plan=null;p.typed="";p.live=false;break}
+      if(!w.startsWith(p.typed)){input(p.i,p.typed.slice(0,-1));continue}
+      if(p.typed.length===q.typo){q.typo=-1;input(p.i,p.typed+(w[p.typed.length]==="q"?"z":"q"));continue}
+      const next=w.slice(0,p.typed.length+1);
+      input(p.i,next);
+      if(next===w){a.plan=null;a.acc-=1;if(w==="fire")p.banking=Math.random()<.6}
+    }
+  }
+
+  function knockOut(){
+    for(const p of players)if(!p.dead&&p.stack.length>MAX){
+      p.place=players.filter(o=>!o.dead).length;p.dead=true;p.typed="";p.live=false;p.pending=[];say(p,"KNOCKED OUT");
+    }
+    for(const p of players)if(!p.dead&&(p.target<0||players[p.target].dead))retarget(p);
+    const teams=new Set(players.filter(p=>!p.dead).map(p=>p.team));
+    if(teams.size<=1){g.over=true;g.winner=teams.size?[...teams][0]:null}
+  }
+  function tick(dt){
+    if(g.over)return;
+    g.time+=dt;
+    for(const p of players){
+      if(p.dead)continue;
+      for(const k of ["wall","cool","mir","mirCool","bombCool","fog","fogCool"])p[k]=Math.max(0,p[k]-dt);
+      if(p.bank)p.age+=dt;
+      if(p.bomb&&(p.bomb.fuse-=dt)<=0){p.bomb=null;for(let i=0;i<3;i++)p.stack.push(pick());say(p,"BOOM +3")}
+      for(const x of p.pending)x.t-=dt;
+      while(p.pending.length&&p.pending[0].t<=0)for(let n=p.pending.shift().n;n>0;n--)p.stack.push(pick());
+    }
+    for(const p of players)if(p.bot&&!p.dead)bot(p,dt);
+    knockOut();dropOrphans();
+  }
+  return Object.assign(g,{
+    input,tick,
+    target(i,j){const p=players[i],o=players[j];if(p&&o&&!o.dead&&o.team!==p.team){p.target=j;dropOrphans()}},
+    bank(i){const p=players[i];if(p)p.banking=!p.banking},
+    leave(i){const p=players[i];if(p){p.bot=true;p.wpm=p.wpm||40;p.typed="";p.live=false;p.name+=" (bot)"}},
+    // what one person is allowed to see
+    view(me){
+      return {time:g.time,over:g.over,winner:g.winner,fx:g.fx,players:players.map(p=>{
+        const o={i:p.i,name:p.name,team:p.team,watch:watchOf(p),stack:p.stack,bomb:p.bomb,pending:p.pending,dead:p.dead,place:p.place,target:p.target,
+          msg:p.msg,bank:p.bank,age:p.age,banking:p.banking,armor:p.armor,hot:p.hot,cool:p.cool,mirCool:p.mirCool,bombCool:p.bombCool,fog:p.fog,fogCool:p.fogCool,
+          swapped:p.swapped,boost:p.boost,mult:p.mult,chars:p.chars};
+        if(p.i===me)Object.assign(o,{hand:p.hand,typed:p.typed,resets:p.resets,keys:p.keys,errs:p.errs,sent:p.sent,best:p.best});
+        return o;
+      })};
+    }
+  });
+}
+
+// roster slots for a mode; people and bots are filled in by whoever calls this
+function teamOf(mode,i){return mode==="2v2"?(i<2?0:1):i}
+function sizeOf(mode,size){return mode==="1v1"?2:mode==="2v2"?4:Math.max(3,Math.min(16,size|0||8))}
+
+const KF={createGame,choices,watchOf,cleanList,teamOf,sizeOf,isCmd,heat,CMDS,MAX};
+if(typeof module!=="undefined")module.exports=KF;else root.KF=KF;
+})(this);

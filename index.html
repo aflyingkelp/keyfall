@@ -1,0 +1,327 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>[hidden]{display:none!important}body{margin:0}</style>
+<title>Keyfall</title>
+<meta name="claude:search" content="A typing battle game in the style of versus block games like TETR.IO, with 1v1, 2v2 and battle royale against bots of any typing speed. Pick words to attack, shield or dig, and use typed commands. Dark arcade look.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+/* layout: two wells facing each other, incoming meter on each, input under yours */
+:root{color-scheme:dark;--bg:#12101c;--well:#1b1829;--line:#38324f;--fg:#ece9f7;--dim:#948dad;--you:#3fe0c5;--foe:#ff6b8b;--warn:#ffc247;
+--display:'Chakra Petch',system-ui,sans-serif;--mono:'JetBrains Mono',ui-monospace,monospace}
+body{background:var(--bg);color:var(--fg);font-family:var(--display)}
+main{max-width:760px;margin:0 auto;padding-block:16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+h1{margin:0;font-size:26px;letter-spacing:.12em;text-transform:uppercase}
+#clock{color:var(--dim);font-family:var(--mono)}
+.arena{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+#game{position:relative}
+.side{min-width:0}
+.name{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;font-weight:700;text-transform:uppercase;margin-bottom:6px}
+.name small{color:var(--dim);font-family:var(--mono);font-weight:500;text-transform:none}
+#you .name span{color:var(--you)}#foe .name span{color:var(--foe)}
+#lobby{display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;margin-top:16px}
+.box{display:flex;gap:4px}
+.meter{width:8px;background:var(--well);display:flex;flex-direction:column-reverse;gap:2px}
+.meter i{height:calc(100%/12 - 2px);background:var(--warn);flex:none}
+.meter i.hot{background:var(--foe)}
+.well{flex:1;min-width:0;height:336px;background:var(--well);border:2px solid var(--line);border-top:2px dashed var(--foe);display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden}
+.row{height:27.8px;flex:none;box-sizing:border-box;border-top:1px solid var(--bg);background:var(--line);font:500 15px/26px var(--mono);text-align:center;white-space:nowrap;overflow:hidden}
+#you .row:first-child{background:var(--you);color:var(--bg);font-weight:700}
+.res{display:flex;justify-content:space-between;gap:4px;flex-wrap:wrap;margin-top:6px;font:700 12px var(--mono);min-height:48px;align-content:flex-start}
+#watch{margin-top:2px;border:2px solid var(--foe);border-radius:3px;padding:4px;text-align:center;font:700 clamp(13px,3.6vw,20px)/1.5 var(--mono);white-space:nowrap;overflow:hidden;min-height:30px}
+#watch b{color:var(--foe)}#watch em{color:var(--warn);font-style:normal;text-decoration:line-through}
+#watch.alert{background:var(--foe);color:var(--bg)}#watch.alert b{color:#fff}
+#word.hard{color:var(--warn);font-size:clamp(22px,7vw,40px)}
+#mode[aria-pressed=true]{border-color:var(--warn);color:var(--warn)}
+#you .row.bomb,#foe .row.bomb{background:var(--foe);color:var(--bg);font-weight:700}
+#cmds{color:var(--dim);font:500 13px var(--mono);margin-top:6px}
+#clock.sd{color:var(--foe);font-weight:700}
+button:disabled{opacity:.4;cursor:default}
+#list{width:100%;box-sizing:border-box;margin-top:6px;padding:8px;font:500 14px var(--mono);background:var(--well);color:var(--fg);border:2px solid var(--line);border-radius:3px}
+.status{height:24px;margin-top:6px;color:var(--warn);font-weight:700;font-family:var(--mono);font-size:13px;white-space:nowrap}
+.play{margin-top:8px;text-align:center}
+#word{display:flex;flex-direction:column;gap:4px;min-height:206px;justify-content:center;font:700 clamp(18px,5.6vw,28px)/1.3 var(--mono)}
+.opt{display:grid;grid-template-columns:76px 1fr;align-items:center;background:var(--well);border-left:4px solid var(--c,var(--line));padding:2px 8px 2px 6px;white-space:nowrap}
+.opt small{font:700 13px var(--display);color:var(--c,var(--dim));text-align:left;text-transform:uppercase}
+.opt[data-kind=shield]{--c:#6fb6ff}.opt[data-kind=small]{--c:var(--you)}.opt[data-kind=big]{--c:var(--warn)}.opt[data-kind=dig]{--c:var(--foe)}.opt[data-kind=steal]{--c:#c79bff}
+#word b{color:var(--c,var(--you))}#word em{color:var(--foe);font-style:normal;text-decoration:underline}
+#in{width:100%;box-sizing:border-box;margin-top:8px;padding:12px;font:500 20px var(--mono);text-align:center;background:var(--well);color:var(--fg);border:2px solid var(--line);border-radius:3px;outline:none}
+#in:focus{border-color:var(--you)}
+#title{font-size:clamp(28px,8vw,48px);font-weight:700;line-height:1.1}
+#sub{color:var(--dim);max-width:44ch;white-space:pre-line}
+.opts{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+button{font:700 15px var(--display);background:var(--well);color:var(--fg);border:2px solid var(--line);padding:9px 14px;cursor:pointer;border-radius:3px}
+button[aria-pressed=true]{border-color:var(--foe);color:var(--foe)}
+#go{background:var(--you);border-color:var(--you);color:var(--bg);font-size:19px;padding:11px 34px}
+button:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+details{color:var(--dim);margin-top:14px;line-height:1.6}
+.shot{position:absolute;width:12px;height:12px;pointer-events:none;z-index:2}
+.shake{animation:shake .22s}
+@keyframes shake{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
+@media (prefers-reduced-motion:reduce){.shake{animation:none}.shot{display:none}}
+.field{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center}
+input[type=number],input[type=text]{font:500 15px var(--mono);background:var(--well);color:var(--fg);border:2px solid var(--line);border-radius:3px;padding:7px;width:11ch}
+input[type=number]{width:7ch}
+#slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px;width:100%}
+.slot{display:flex;justify-content:space-between;align-items:center;gap:6px;background:var(--well);border-left:4px solid var(--c,var(--line));padding:6px 8px;min-width:0}
+.slot span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.slot button{padding:4px 8px;font-size:13px}
+#minis{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px;margin-top:8px}
+.mini{text-align:left;padding:5px 6px;font:500 11px var(--mono);overflow:hidden;white-space:nowrap;min-width:0}
+.mini i{display:block;height:5px;background:var(--bg);margin:3px 0}.mini i b{display:block;height:100%;background:var(--foe)}
+.mini.ally{border-color:var(--you)}.mini.ally i b{background:var(--you)}.mini[aria-pressed=true]{border-color:var(--foe);background:#3a2338}.mini.dead{opacity:.35}
+details{width:100%;text-align:left}
+</style>
+<main>
+<header><h1>Keyfall</h1><div id="clock"></div></header>
+
+<div id="lobby">
+  <div id="title">Type to attack</div>
+  <div id="sub">Pick a word by typing it. Last team standing wins.</div>
+  <div class="field" id="where" hidden><button id="solo">Play bots</button><button id="online">Play online</button></div>
+  <div class="field" id="join" hidden><input type="text" id="nick" maxlength="14" placeholder="your name" aria-label="Your name"><input type="text" id="code" maxlength="8" placeholder="room code" aria-label="Room code"><button id="joinbtn">Join</button></div>
+  <div id="room"></div>
+  <div class="field" id="modes"></div>
+  <div class="field" id="opts"><label id="sizebox">Players <input type="number" id="size" min="3" max="16" value="8"></label><label>All bots at <input type="number" id="all" min="10" max="250" value="45"> wpm</label><label id="ghostbox"><input type="checkbox" id="ghost"> race my ghost</label></div>
+  <div id="slots"></div>
+  <button id="go">Play</button>
+  <details><summary>Custom words</summary>
+  <textarea id="list" rows="4" aria-label="Your word list" placeholder="Paste at least 12 words. Leave empty for the built-in words. Online, the host's list is used."></textarea>
+  <div id="listnote"></div></details>
+  <details><summary>Rules</summary>
+  <b>Shield</b> blocks 3 incoming lines and saves up to 4 unused. <b>Small</b> sends 1. <b>Big</b> sends 4. <b>Dig</b> clears your top line. <b>Steal</b> appears when your target is typing a Big: finish it first.<br>
+  <b>Tab</b> switches between sending and banking. <b>Arrow keys</b> or a tap on a small board change your target. <b>Esc</b> quits.<br>
+  Type <b>fire</b> to launch your bank (6 lines, doubles over 20 seconds). <b>wall</b> blocks an attack as it arrives and boosts your next words. <b>mirror</b> bounces it back, with half the timing. <b>bomb</b> gives your target 6 seconds to dig a word. <b>fog</b> hides your typing for 2 seconds. <b>swap</b> trades boards with your target, once.<br>
+  Clean Bigs in a row overheat: longer and stronger, but a typo drops lines on you. With 8 or more lines you hit 50% harder. Attacks grow after 60 seconds. After 2 minutes every typo adds a line.
+  </details>
+</div>
+
+<div id="game" hidden>
+  <div class="arena">
+    <section class="side" id="you"><div class="name"><span></span><small></small></div><div class="box"><div class="meter"></div><div class="well"></div></div><div class="res"></div><div class="status"></div></section>
+    <section class="side" id="foe"><div class="name"><span></span><small></small></div><div class="box"><div class="well"></div><div class="meter"></div></div><div class="res"></div><div class="status"></div><div id="watch" aria-label="What your target is typing"></div></section>
+  </div>
+  <div id="minis"></div>
+  <div class="play">
+    <div id="word"></div>
+    <input id="in" aria-label="Type one of the words" placeholder="type here" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+    <div id="cmds">type: fire · wall · mirror · bomb · fog · swap</div>
+    <div class="field" style="margin-top:8px"><button id="mode"></button><button id="quit">Quit match</button></div>
+  </div>
+</div>
+</main>
+<script src="words.js"></script>
+<script src="engine.js"></script>
+<script>
+const $=s=>document.querySelector(s), input=$("#in");
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
+const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+const TEAM=["var(--you)","var(--foe)"];
+let mode="1v1",wpms=Array(16).fill(45),local=null,view=null,me=0,count=0,playing=false,ws=null,room=null,online=false,resets=0,minis=[],last=0,saved=null,msgs={};
+try{saved=JSON.parse(store.get("kf-ghost"))}catch{}
+try{const s=JSON.parse(store.get("kf-setup"));if(s){mode=s.mode;wpms=s.wpms;$("#size").value=s.size;$("#all").value=s.all}}catch{}
+$("#list").value=store.get("kf-words")||"";
+const size=()=>KF.sizeOf(mode,+$("#size").value);
+const send=m=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify(m))};
+const isHost=()=>!online||(room&&room.host);
+const clampWpm=v=>Math.max(10,Math.min(250,v|0||45));
+function changed(){
+  store.set("kf-setup",JSON.stringify({mode,wpms,size:$("#size").value,all:$("#all").value}));
+  if(online&&room&&room.host)send({t:"set",mode,size:+$("#size").value,wpms});
+  lobby();
+}
+function lobby(){
+  const inRoom=online&&room,host=isHost();
+  $("#where").hidden=!window.KF_SERVER;$("#solo").setAttribute("aria-pressed",!online);$("#online").setAttribute("aria-pressed",online);
+  $("#join").hidden=!online||!!room;
+  $("#room").textContent=inRoom?`Room ${room.code}. Friends join with this code.${host?"":" Waiting for the host to start."}`:"";
+  $("#modes").replaceChildren(...[["1v1","1v1"],["2v2","2v2"],["royale","Battle royale"]].map(([k,n])=>{
+    const b=el("button",n);b.setAttribute("aria-pressed",mode===k);b.disabled=!host;b.onclick=()=>{mode=k;changed()};return b}));
+  $("#sizebox").hidden=mode!=="royale";$("#size").disabled=$("#all").disabled=!host;
+  $("#ghostbox").hidden=online||mode!=="1v1"||!saved;
+  const ghost=!$("#ghostbox").hidden&&$("#ghost").checked;
+  $("#slots").replaceChildren(...Array.from({length:size()},(_,i)=>{
+    const row=el("div",undefined,"slot");if(mode==="2v2")row.style.setProperty("--c",TEAM[KF.teamOf(mode,i)]);
+    const person=inRoom?room.slots[i]:null,mine=inRoom?i===room.you:!online&&i===0;
+    if(mine)row.append(el("span",inRoom?person+" (you)":"You"));
+    else if(person)row.append(el("span",person));
+    else if(ghost)row.append(el("span","Your ghost"));
+    else{
+      row.append(el("span","Bot "+(i+1)));
+      const n=el("input");n.type="number";n.min=10;n.max=250;n.value=wpms[i];n.disabled=!host;n.setAttribute("aria-label",`Bot ${i+1} words per minute`);
+      n.onchange=()=>{wpms[i]=clampWpm(+n.value);changed()};
+      const box=el("label");box.append(n," wpm");row.append(box);
+      if(inRoom){const b=el("button","Sit");b.onclick=()=>send({t:"sit",slot:i});row.append(b)}
+    }
+    return row;
+  }));
+  $("#go").hidden=online&&!(room&&room.host);
+  const n=KF.cleanList($("#list").value).length;
+  $("#listnote").textContent=!n?"Using the built-in words.":n>=12?`Using your ${n} words.`:`${n} usable words. Add at least ${12-n} more.`;
+}
+function show(game){
+  playing=game;$("#game").hidden=!game;$("#lobby").hidden=game;
+  if(!game){$("#clock").textContent="";input.blur();lobby()}
+}
+function begin(){
+  resets=0;minis=[];msgs={};$("#minis").replaceChildren();input.value="";show(true);input.focus();
+}
+function startLocal(){
+  const ghost=mode==="1v1"&&$("#ghost").checked&&saved;
+  const roster=Array.from({length:size()},(_,i)=>({name:i?(ghost?"Ghost":"Bot "+(i+1)):"You",team:KF.teamOf(mode,i),wpm:i&&!ghost?wpms[i]:0,ghost:i&&ghost?saved.events:null}));
+  local=KF.createGame(roster,$("#list").value);me=0;count=3;view=local.view(0);begin();render();
+}
+function quit(){
+  if(online){send({t:"quit"});ws.close()}
+  local=null;view=null;$("#title").textContent="Match ended";$("#sub").textContent="";show(false);
+}
+function finish(){
+  const p=view.players[me],mins=Math.max(view.time,1)/60,won=view.winner===p.team;
+  $("#title").textContent=won?(view.players.length===4&&mode==="2v2"?"Your team wins":"You win"):mode==="royale"&&p.place?`Out in place ${p.place}`:"You lose";
+  $("#sub").textContent=`${Math.round(p.chars/5/mins)} wpm · ${p.keys?Math.round(100*(1-p.errs/p.keys)):100}% accuracy\n${p.sent} lines sent · best combo ${p.best}`;
+  if(local&&mode==="1v1"&&view.time>=15){
+    const log=local.players[0].log,score=p.sent/mins;
+    if(log.some(e=>e.word)&&(!saved||score>saved.score)){saved={score,events:log};store.set("kf-ghost",JSON.stringify(saved))}
+  }
+  local=null;show(false);
+}
+function board(sec,p){
+  sec.querySelector(".name span").textContent=p.name;
+  sec.querySelector("small").textContent=Math.round(p.chars/5/(Math.max(view.time,1)/60))+" wpm";
+  sec.querySelector(".well").replaceChildren(...p.stack.map(w=>{const hot=p.bomb&&p.bomb.word===w;return el("div",hot?w+" "+Math.ceil(p.bomb.fuse):w,hot?"row bomb":"row")}));
+  const cells=[];for(const g of p.pending)for(let i=0;i<g.n&&cells.length<KF.MAX;i++)cells.push(el("i",undefined,g.t<1?"hot":""));
+  sec.querySelector(".meter").replaceChildren(...cells);
+  const item=(text,color)=>{const s=el("span",text);s.style.color=color;return s};
+  const cd=(n,t)=>item(t?`${n} ${Math.ceil(t)}s`:n+" ready",t?"var(--dim)":"var(--fg)");
+  sec.querySelector(".res").replaceChildren(
+    item((p.bank?`bank ${Math.floor(p.bank*KF.heat(p))} (x${KF.heat(p).toFixed(1)})`:"bank 0")+(p.armor?` · shield ${p.armor}`:""),p.bank?"var(--warn)":"var(--dim)"),
+    p.boost?item(`x${p.mult} next ${p.boost}`,"var(--you)"):cd("wall",p.cool),cd("mirror",p.mirCool),cd("bomb",p.bombCool),cd("fog",p.fogCool),
+    item(p.swapped?"swap used":"swap ready",p.swapped?"var(--dim)":"var(--fg)"),item(p.hot?"heat "+p.hot:"","var(--warn)"));
+  sec.querySelector(".status").textContent=p.msg;
+}
+const shownFoe=()=>{const p=view.players[me];return view.players[p.target]&&!view.players[p.target].dead?view.players[p.target]:view.players.find(o=>o.team!==p.team&&!o.dead)||view.players.find(o=>o.i!==me)};
+function pickTarget(j){
+  if(local){local.target(me,j);view=local.view(me);render()}else send({t:"target",j});
+}
+function render(){
+  const p=view.players[me],foe=shownFoe();
+  board($("#you"),p);board($("#foe"),foe);
+  const w=foe.watch,watch=$("#watch");
+  if(foe.fog>0)watch.textContent="▒▒ fog ▒▒";
+  else if(w)watch.replaceChildren(w.kind==="cmd"?"":w.kind+": ",el("b",w.word.slice(0,w.n)),w.word.slice(w.n));
+  else watch.textContent="";
+  watch.classList.toggle("alert",!!w&&w.word==="fire");
+  if(view.players.length>2){
+    if(!minis.length){
+      minis=view.players.filter(o=>o.i!==me).map(o=>{
+        const b=el("button",undefined,"mini"),name=el("div"),bar=el("i"),fill=el("b"),typ=el("div");
+        bar.append(fill);b.append(name,bar,typ);b.onpointerdown=e=>{e.preventDefault();pickTarget(o.i)};b.onclick=()=>pickTarget(o.i);
+        $("#minis").append(b);return {i:o.i,b,name,fill,typ};
+      });
+    }
+    for(const m of minis){
+      const o=view.players[m.i],ally=o.team===p.team;
+      m.b.className="mini"+(ally?" ally":"")+(o.dead?" dead":"");m.b.setAttribute("aria-pressed",foe.i===m.i);
+      m.name.textContent=(ally?"ally ":"")+o.name;m.fill.style.width=Math.min(100,o.stack.length/KF.MAX*100)+"%";
+      m.typ.textContent=o.dead?"out":o.watch?o.watch.word.slice(0,o.watch.n)||"…":" ";
+    }
+  }
+  const box=$("#word"),typed=input.value;
+  if(count>0)box.textContent=Math.ceil(count);
+  else if(p.dead)box.textContent="You're out. Watching.";
+  else{
+    let list=KF.choices(view.players,me);
+    if(KF.isCmd(typed)&&!list.some(([,x])=>x.startsWith(typed)))list=[["command",KF.CMDS.find(c=>c.startsWith(typed))]];
+    const live=list.some(([,x])=>x.startsWith(typed));
+    box.replaceChildren(...list.map(([kind,word])=>{
+      const row=el("div",undefined,"opt"),txt=el("span");row.dataset.kind=kind;
+      let ok=0;while(ok<typed.length&&typed[ok]===word[ok])ok++;
+      const on=!live||word.startsWith(typed);
+      txt.append(el("b",on?word.slice(0,ok):""),el("em",on?word.slice(ok,typed.length):""),word.slice(on?Math.max(ok,typed.length):0));
+      row.style.opacity=on?1:.35;row.append(el("small",kind),txt);return row;
+    }));
+  }
+  const b=$("#mode");b.setAttribute("aria-pressed",p.banking);b.textContent=p.banking?"Banking (Tab to send)":"Sending (Tab to bank)";
+  $("#clock").classList.toggle("sd",view.time>=120);
+  $("#clock").textContent=(view.time>=120?"SUDDEN DEATH ":"")+Math.floor(view.time/60)+":"+String(Math.floor(view.time%60)).padStart(2,"0");
+}
+function effects(fx){
+  const root=$("#game").getBoundingClientRect(),foe=shownFoe();
+  const spot=i=>{const e=i===me?$("#you .well"):i===foe.i?$("#foe .well"):minis.find(m=>m.i===i)?.b;return e&&e.getBoundingClientRect()};
+  for(const f of fx){
+    if(f.from===me||f.to===me){
+      const a=spot(f.from),b=spot(f.to);if(!a||!b)continue;
+      const d=el("div",undefined,"shot"),s=1+Math.min(f.n,5)*.3;d.style.background=f.from===me?"var(--you)":"var(--foe)";$("#game").append(d);
+      d.animate([{transform:`translate(${a.left-root.left+a.width/2}px,${a.top-root.top+a.height/2}px) scale(${s})`},{transform:`translate(${b.left-root.left+b.width/2}px,${b.bottom-root.top-20}px) rotate(270deg) scale(${s})`}],{duration:320,easing:"ease-in"}).onfinish=()=>d.remove();
+    }
+  }
+}
+function frame(now){
+  const dt=Math.min((now-last)/1000||0,.25);last=now;
+  if(local&&playing){
+    if(count>0)count-=dt;
+    else{
+      local.tick(dt);
+      if(input.value!==local.players[me].typed)input.value=local.players[me].typed;
+    }
+    view=local.view(me);render();effects(local.fx.splice(0));
+    if(local.over)finish();
+  }
+  requestAnimationFrame(frame);
+}
+input.addEventListener("input",()=>{
+  const v=input.value.toLowerCase().replace(/[^a-z]/g,"");
+  if(!view||count>0||view.players[me].dead){input.value="";return}
+  if(local){
+    local.input(me,v);input.value=local.players[me].typed;view=local.view(me);render();effects(local.fx.splice(0));
+    if(local.over)finish();
+  }else{
+    send({t:"type",v});
+    const done=KF.CMDS.includes(v)||KF.choices(view.players,me).some(([,w])=>w===v);
+    input.value=done?"":v;render();
+  }
+});
+const toggleBank=()=>{if(local){local.bank(me);view=local.view(me);render()}else send({t:"bank"})};
+$("#mode").onpointerdown=e=>e.preventDefault();$("#mode").onclick=toggleBank;$("#quit").onclick=quit;
+addEventListener("keydown",e=>{
+  if(playing&&view){
+    if(e.key==="Escape")quit();
+    else if(e.key==="Tab"&&!e.shiftKey){e.preventDefault();toggleBank()}
+    else if(e.key==="ArrowLeft"||e.key==="ArrowRight"){
+      e.preventDefault();
+      const p=view.players[me],list=view.players.filter(o=>o.team!==p.team&&!o.dead).map(o=>o.i);
+      if(list.length)pickTarget(list[(list.indexOf(p.target)+(e.key==="ArrowRight"?1:list.length-1))%list.length]);
+    }
+  }else if(e.key==="Enter"&&!["BUTTON","SUMMARY","TEXTAREA","INPUT"].includes(e.target.tagName)&&!$("#go").hidden)$("#go").click();
+});
+function connect(){
+  ws=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host);
+  ws.onopen=()=>send({t:"join",name:$("#nick").value,code:$("#code").value});
+  ws.onmessage=e=>{
+    const m=JSON.parse(e.data);
+    if(m.t==="err")$("#sub").textContent=m.msg;
+    else if(m.t==="lobby"){room=m;mode=m.mode;$("#size").value=m.size;wpms=m.wpms;if(!playing)lobby()}
+    else if(m.t==="start"){me=m.me;view=null;count=3;begin()}
+    else if(m.t==="state"&&playing){
+      view=m.view;count=m.count;
+      const r=view.players[me].resets;if(r!==resets){resets=r;input.value=""}
+      render();effects(view.fx);
+      if(view.over)finish();
+    }
+  };
+  ws.onclose=()=>{room=null;if(online){if(playing){view=null;show(false)}$("#sub").textContent="Disconnected.";lobby()}};
+}
+$("#solo").onclick=()=>{online=false;if(ws)ws.close();room=null;lobby()};
+$("#online").onclick=()=>{online=true;lobby()};
+$("#joinbtn").onclick=()=>{store.set("kf-nick",$("#nick").value);connect()};
+$("#nick").value=store.get("kf-nick")||"";
+$("#size").onchange=()=>{$("#size").value=KF.sizeOf("royale",+$("#size").value);changed()};
+$("#all").onchange=()=>{$("#all").value=clampWpm(+$("#all").value);wpms=Array(16).fill(+$("#all").value);changed()};
+$("#ghost").onchange=lobby;
+$("#list").oninput=()=>{store.set("kf-words",$("#list").value);lobby()};
+$("#go").onclick=()=>{
+  if(online)send({t:"start",words:$("#list").value});else startLocal();
+};
+lobby();requestAnimationFrame(frame);
+</script>
