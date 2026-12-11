@@ -113,6 +113,9 @@ details{width:100%;text-align:left}
 </main>
 <script src="words.js"></script>
 <script src="engine.js"></script>
+<script src="room.js"></script>
+<script src="firebase-config.js"></script>
+<script src="firebase-net.js"></script>
 <script>
 const $=s=>document.querySelector(s), input=$("#in");
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
@@ -133,7 +136,7 @@ function changed(){
 }
 function lobby(){
   const inRoom=online&&room,host=isHost();
-  $("#where").hidden=!window.KF_SERVER;$("#solo").setAttribute("aria-pressed",!online);$("#online").setAttribute("aria-pressed",online);
+  $("#where").hidden=!window.KF_SERVER&&!window.KF_FIREBASE_CONFIG;$("#solo").setAttribute("aria-pressed",!online);$("#online").setAttribute("aria-pressed",online);
   $("#join").hidden=!online||!!room;
   $("#room").textContent=inRoom?`Room ${room.code}. Friends join with this code.${host?"":" Waiting for the host to start."}`:"";
   $("#modes").replaceChildren(...[["1v1","1v1"],["2v2","2v2"],["royale","Battle royale"]].map(([k,n])=>{
@@ -296,12 +299,14 @@ addEventListener("keydown",e=>{
   }else if(e.key==="Enter"&&!["BUTTON","SUMMARY","TEXTAREA","INPUT"].includes(e.target.tagName)&&!$("#go").hidden)$("#go").click();
 });
 function connect(){
-  ws=new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host);
+  if(ws){ws.onclose=null;ws.close()}
+  $("#sub").textContent="Connecting…";
+  ws=window.KF_SERVER?new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host):KFNet(window.KF_FIREBASE_CONFIG);
   ws.onopen=()=>send({t:"join",name:$("#nick").value,code:$("#code").value});
   ws.onmessage=e=>{
     const m=JSON.parse(e.data);
     if(m.t==="err")$("#sub").textContent=m.msg;
-    else if(m.t==="lobby"){room=m;mode=m.mode;$("#size").value=m.size;wpms=m.wpms;if(!playing)lobby()}
+    else if(m.t==="lobby"){if(!room)$("#sub").textContent="";room=m;mode=m.mode;$("#size").value=m.size;wpms=m.wpms;if(!playing)lobby()}
     else if(m.t==="start"){me=m.me;view=null;count=3;begin()}
     else if(m.t==="state"&&playing){
       view=m.view;count=m.count;
@@ -310,7 +315,7 @@ function connect(){
       if(view.over)finish();
     }
   };
-  ws.onclose=()=>{room=null;if(online){if(playing){view=null;show(false)}$("#sub").textContent="Disconnected.";lobby()}};
+  ws.onclose=()=>{room=null;if(online){if(playing){view=null;show(false)}$("#sub").textContent=ws.reason&&typeof ws.reason==="string"?ws.reason:"Disconnected.";lobby()}};
 }
 $("#solo").onclick=()=>{online=false;if(ws)ws.close();room=null;lobby()};
 $("#online").onclick=()=>{online=true;lobby()};
