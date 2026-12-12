@@ -34,10 +34,10 @@ window.FX=(function(){
     n=Math.round((n||10)*k());
     for(let i=0;i<n;i++){const a=rnd(0,6.28),v=rnd(60,260);add({t:"spark",x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,g:260,life:0,max:rnd(.35,.8),size:rnd(1.2,2.6),c})}
   };
-  api.ring=function(x,y,c,r,dur,soft){if(api.level)rings.push({x,y,c,r,life:0,max:dur||.6,soft})};
+  api.ring=function(x,y,c,r,dur,soft){if(api.level&&rings.length<40)rings.push({x,y,c,r,life:0,max:dur||.6,soft})};
   // a glowing drop that arcs from one tank to another
   api.orb=function(o){
-    if(!api.level){o.onHit&&o.onHit();return}
+    if(!api.level||orbs.length>=30){o.onHit&&o.onHit();return}
     orbs.push({x0:o.x0,y0:o.y0,x1:o.x1,y1:o.y1,c:o.color||[120,255,230],size:o.size||7,dur:o.dur||.55,arc:o.arc==null?90:o.arc,onHit:o.onHit,life:0,trail:[]});
   };
   api.busy=()=>parts.length+orbs.length+rings.length>0;

@@ -34,3 +34,6 @@ Friends on the same Wi-Fi use the other address it prints.
 - `server.js`: local network play
 
 Settings (water quality, effects, sound, calm mode) are in the menu. The water falls back to plain CSS if WebGL is unavailable.
+
+## Modes
+1v1, 2v2, battle royale, Custom (any team size against any other, up to 8 a side, with an option for teammates to share one bank) and Ranked (a rated 1v1 against a bot that matches your rating; your rating is saved in this browser). Hotkeys: arrows or `[` `]` change target, number keys pick the nth enemy, Tab switches between sending and banking.

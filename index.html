@@ -46,7 +46,16 @@
     <section id="result" class="result" hidden aria-live="polite">
       <h2 id="title"></h2>
       <p id="sub"></p>
+      <p id="rankline" class="rankline" hidden></p>
       <dl id="stats" class="stats"></dl>
+      <div class="graph">
+        <div class="gtabs" role="group" aria-label="Graph">
+          <button type="button" data-g="water" aria-pressed="true">Water level</button>
+          <button type="button" data-g="sent" aria-pressed="false">Lines sent</button>
+          <button type="button" data-g="wpm" aria-pressed="false">Speed</button>
+        </div>
+        <svg id="graph" viewBox="0 0 440 170" role="img" aria-label="How the match went over time"></svg>
+      </div>
     </section>
     <p id="notice" class="notice" role="status"></p>
     <div class="cta"><button id="go" class="primary">Play</button></div>
@@ -70,6 +79,13 @@
     <div id="modes" class="modes" role="group" aria-label="Mode"></div>
     <div id="opts" class="opts">
       <label id="sizebox" class="stepper">Players<input type="number" id="size" min="3" max="16" value="8"></label>
+      <div id="teambox" class="teams">
+        <label class="stepper">Your team<input type="number" id="ta" min="1" max="8" value="3"></label>
+        <span class="vs">vs</span>
+        <label class="stepper">Their team<input type="number" id="tb" min="1" max="8" value="3"></label>
+      </div>
+      <label id="sharebox" class="check"><input type="checkbox" id="shared"> Teammates share one bank</label>
+      <p id="rankbox" class="rankbox"></p>
       <div class="speed">
         <label for="allr">All bots type at</label>
         <input type="range" id="allr" min="10" max="250" step="5" value="45">

@@ -45,7 +45,8 @@ function choices(players,i){
 }
 
 // roster: [{name, team, wpm}] where wpm is set for bots only; ghost: recorded events
-function createGame(roster,customText){
+function createGame(roster,customText,opts){
+  opts=opts||{};
   const pools=makePools(customText);
   const pick=()=>sample(pools.all);
   function deal(hot=0){
@@ -62,7 +63,16 @@ function createGame(roster,customText){
     charge:0,bank:0,age:0,banking:false,armor:0,combo:0,best:0,b2b:0,hot:0,sent:0,chars:0,keys:0,errs:0,
     wall:0,cool:0,mir:0,mirCool:0,bomb:null,bombCool:0,fog:0,fogCool:0,swapped:false,boost:0,mult:1,
     dead:false,place:0,log:[],ai:{plan:null,acc:0,goal:4,seen:"",gi:0,gprev:0,retarget:0}}));
-  const g={players,time:0,over:false,winner:null,fx:[]};
+  const g={players,time:0,over:false,winner:null,fx:[],hist:[]};
+  let histT=0;
+  // teammates can share one bank
+  if(opts.sharedBank){
+    const pool={};
+    for(const p of players){
+      const t=pool[p.team]||(pool[p.team]={bank:0,age:0});
+      for(const k of ["bank","age"])Object.defineProperty(p,k,{get:()=>t[k],set:v=>{t[k]=v},enumerable:true,configurable:true});
+    }
+  }
 
   const skill=p=>Math.max(0,Math.min(1,((p.wpm||45)-20)/100));
   const enemies=p=>players.filter(o=>o.team!==p.team&&!o.dead);
@@ -92,8 +102,9 @@ function createGame(roster,customText){
     if(!lines||!o||o.dead)return 0;
     p.sent+=lines;fx(banked?"fire":"hit",p.i,o.i,lines);
     if(o.bot&&!o.ghost&&banked&&!p.fog){
-      if(!o.mirCool&&Math.random()<.03+.22*skill(o))mirror(o);
-      else if(!o.cool&&Math.random()<.1+.55*skill(o))wall(o);
+      // a bot that sees "fire" being typed can start a wall or mirror early
+      if(!o.mirCool&&Math.random()<.05+.25*skill(o))mirror(o);
+      else if(!o.cool&&Math.random()<.15+.6*skill(o))wall(o);
     }
     const sent=lines;
     if(o.mir>0){o.mir=0;bounce(o,p,lines,banked)}
@@ -226,9 +237,12 @@ function createGame(roster,customText){
     const o=players[p.target];
     const incoming=p.pending.reduce((n,x)=>n+x.n,0);
     let word,kind;
-    if(p.bank>=1&&(p.bank>=a.goal||p.stack.length>8)){word="fire";a.goal=3+Math.random()*3}
-    else if(!p.swapped&&o&&p.stack.length>=8&&p.stack.length-o.stack.length>=4&&Math.random()<.1+.5*s)word="swap";
-    else if(!p.bombCool&&o&&!o.bomb&&Math.random()<.03+.12*s)word="bomb";
+    if(p.bank>=1&&(p.bank>=a.goal||p.stack.length>8)){
+      word="fire";a.goal=3+Math.random()*3;
+      if(!p.fogCool&&p.bank>=3&&Math.random()<.6*s)fog(p); // hide the fire from the target
+    }
+    else if(!p.swapped&&o&&(p.stack.length>=10||(p.stack.length>=7&&p.stack.length-o.stack.length>=3))&&Math.random()<.25+.6*s)word="swap";
+    else if(!p.bombCool&&o&&!o.bomb&&Math.random()<(o.stack.length>=7?.25:.03)+.12*s)word="bomb";
     else{
       kind=p.bomb?"dig":incoming>=3&&Math.random()<.7?"shield":p.stack.length&&(p.stack.length>=5||Math.random()<.5)?"dig":Math.random()<.15+.45*s?"big":"small";
       word=kind==="dig"?p.stack[0]:p.hand[kind];
@@ -237,8 +251,17 @@ function createGame(roster,customText){
     const typo=kind&&Math.random()<.18-.14*s?1+(Math.random()*(word.length-1)|0):-1;
     return {word,kind,typo,cps:p.wpm/12/(kind==="big"?1.35:1)*(.85+Math.random()*.3)};
   }
+  // bots react to a hit that just arrived, with a reaction time that shrinks as they get faster
+  function react(p,dt){
+    const s=skill(p),fresh=p.pending.filter(x=>DELAY-x.t<=WINDOW),n=fresh.reduce((a,x)=>a+x.n,0);
+    if(n<2||Math.random()>1-Math.exp(-(.8+3*s*s)*dt))return;
+    const early=fresh.some(x=>DELAY-x.t<=WINDOW/2);
+    if(n>=4&&early&&!p.mirCool&&Math.random()<.15+.35*s)mirror(p);
+    else if(!p.cool)wall(p);
+  }
   function bot(p,dt){
     const a=p.ai,t=players[p.target];
+    if(!p.ghost)react(p,dt);
     if(!p.ghost){
       if((a.retarget-=dt)<=0){a.retarget=6+Math.random()*8;retarget(p)}
       const w=t&&!t.dead&&watchOf(t);
@@ -272,10 +295,12 @@ function createGame(roster,customText){
   function tick(dt){
     if(g.over)return;
     g.time+=dt;
+    const seen=new Set();
+    if((histT+=dt)>=1){histT-=1;g.hist.push(players.map(p=>[p.stack.length,p.sent,p.chars,p.pending.reduce((a,x)=>a+x.n,0)]))}
     for(const p of players){
       if(p.dead)continue;
       for(const k of ["wall","cool","mir","mirCool","bombCool","fog","fogCool"])p[k]=Math.max(0,p[k]-dt);
-      if(p.bank)p.age+=dt;
+      if(p.bank&&!(opts.sharedBank&&seen.has(p.team))){p.age+=dt;seen.add(p.team)}
       if(p.bomb&&(p.bomb.fuse-=dt)<=0){p.bomb=null;for(let i=0;i<3;i++)p.stack.push(pick());fx("boom",p.i,p.i,3);say(p,"BOOM +3")}
       for(const x of p.pending)x.t-=dt;
       while(p.pending.length&&p.pending[0].t<=0){const n=p.pending.shift().n;for(let k=n;k>0;k--)p.stack.push(pick());fx("land",p.i,p.i,n)}
@@ -290,7 +315,7 @@ function createGame(roster,customText){
     leave(i){const p=players[i];if(p){p.bot=true;p.wpm=p.wpm||40;p.typed="";p.live=false;p.name+=" (bot)"}},
     // what one person is allowed to see
     view(me){
-      return {time:g.time,over:g.over,winner:g.winner,fx:g.fx,players:players.map(p=>{
+      return {time:g.time,over:g.over,winner:g.winner,fx:g.fx,hist:g.over?g.hist:undefined,players:players.map(p=>{
         const o={i:p.i,name:p.name,team:p.team,watch:watchOf(p),stack:p.stack,bomb:p.bomb,pending:p.pending,dead:p.dead,place:p.place,target:p.target,
           msg:p.msg,bank:p.bank,age:p.age,banking:p.banking,armor:p.armor,hot:p.hot,cool:p.cool,mirCool:p.mirCool,bombCool:p.bombCool,fog:p.fog,fogCool:p.fogCool,
           swapped:p.swapped,boost:p.boost,mult:p.mult,chars:p.chars,combo:p.combo,wall:p.wall,mir:p.mir,msgn:p.msgn|0};
@@ -302,10 +327,12 @@ function createGame(roster,customText){
 }
 
 // roster slots for a mode; people and bots are filled in by whoever calls this
-function teamOf(mode,i){return mode==="2v2"?(i<2?0:1):i}
-function sizeOf(mode,size){return mode==="1v1"?2:mode==="2v2"?4:Math.max(3,Math.min(16,size|0||8))}
+// custom "A v B" is stored as one number: A*100+B, each side 1 to 8
+const split=s=>[Math.max(1,Math.min(8,(s/100)|0||3)),Math.max(1,Math.min(8,(s|0)%100||3))];
+function teamOf(mode,i,size){return mode==="custom"?(i<split(size)[0]?0:1):mode==="2v2"?(i<2?0:1):i}
+function sizeOf(mode,size){return mode==="custom"?split(size).reduce((a,b)=>a+b):mode==="1v1"||mode==="ranked"?2:mode==="2v2"?4:Math.max(3,Math.min(16,size|0||8))}
 
 const COOLS={wall:COOL,mirror:12,bomb:15,fog:10};
-const KF={createGame,choices,watchOf,cleanList,teamOf,sizeOf,isCmd,heat,CMDS,MAX,BANKMAX,COOLS,DELAY,WINDOW};
+const KF={split,createGame,choices,watchOf,cleanList,teamOf,sizeOf,isCmd,heat,CMDS,MAX,BANKMAX,COOLS,DELAY,WINDOW};
 if(typeof module!=="undefined")module.exports=KF;else root.KF=KF;
 })(this);

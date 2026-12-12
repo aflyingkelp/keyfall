@@ -29,7 +29,7 @@ window.Sfx=(function(){
 
   const ok=name=>{
     if(!ac||!api.on||ac.state!=="running")return false;
-    const t=ac.currentTime,gap={key:.018,thud:.05,splash:.06}[name]||.03;
+    const t=ac.currentTime,gap={key:.018,thud:.05,splash:.06,click:.08}[name]||.03;
     if(last[name]&&t-last[name]<gap)return false;
     last[name]=t;return true;
   };
