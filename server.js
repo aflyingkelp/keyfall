@@ -4,12 +4,13 @@ const KF=require("./engine.js"),createRoom=require("./room.js");
 const PORT=+process.env.PORT||3000;
 const file=n=>fs.readFileSync(path.join(__dirname,n),"utf8");
 const page=()=>file("index.html").replace('<script src="words.js">','<script>window.KF_SERVER=true</script>\n<script src="words.js">');
+const TYPES={".html":"text/html",".js":"text/javascript",".css":"text/css",".svg":"image/svg+xml",".png":"image/png",".ico":"image/x-icon"};
 const server=http.createServer((req,res)=>{
-  const url=req.url.split("?")[0];
-  const scripts=["engine.js","words.js","room.js","supabase-config.js","supabase-net.js"];
-  const hit=url==="/"?["text/html",page()]:scripts.includes(url.slice(1))?["text/javascript",file(url.slice(1))]:null;
-  if(!hit){res.writeHead(404);return res.end("not found")}
-  res.writeHead(200,{"content-type":hit[0]+"; charset=utf-8"});res.end(hit[1]);
+  const url=req.url.split("?")[0],name=url==="/"?"index.html":url.slice(1),type=TYPES[path.extname(name)];
+  // only files that sit next to server.js, and never server.js itself
+  if(!type||name!==path.basename(name)||name==="server.js"||name[0]==="."||!fs.existsSync(path.join(__dirname,name))){res.writeHead(404);return res.end("not found")}
+  res.writeHead(200,{"content-type":type+"; charset=utf-8"});
+  res.end(name==="index.html"?page():fs.readFileSync(path.join(__dirname,name)));
 });
 
 // minimal WebSocket: small text messages only

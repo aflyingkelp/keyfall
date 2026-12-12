@@ -24,9 +24,13 @@ Install [Node.js](https://nodejs.org), run `node server.js` and open http://loca
 Friends on the same Wi-Fi use the other address it prints.
 
 ## Files
-- `index.html`: the screen
+- `index.html`, `style.css`, `game.css`: the page and its look
+- `ui.js`, `board.js`, `juice.js`: menu, match screen, effects
+- `sea.js`: WebGL water shader. `fx.js`: splashes and flying water. `sfx.js`: synthesized sound
 - `engine.js`: the rules
 - `words.js`: word lists
 - `room.js`: online lobby and match
 - `supabase-net.js`, `supabase-config.js`: online play through Supabase
 - `server.js`: local network play
+
+Settings (water quality, effects, sound, calm mode) are in the menu. The water falls back to plain CSS if WebGL is unavailable.

@@ -21,6 +21,7 @@ uniform vec4 uSB;
 uniform vec2 uAg;
 uniform vec3 uCA;
 uniform vec3 uCB;
+uniform float uRad;
 
 float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -58,6 +59,11 @@ float snow(vec2 P,float t){
 // water inside one tank. R = left,bottom,right,top in screen units. S = level,incoming,danger,fog.
 vec4 tank(vec2 uv,vec2 P,vec4 R,vec4 S,float ag,vec3 tint,float t,float cau,vec2 grad){
   if(R.z<=R.x||uv.x<R.x||uv.x>R.z||uv.y<R.y||uv.y>R.w)return vec4(0.);
+  // rounded glass: the water stops at the same corners as the tank
+  vec2 hs=(R.zw-R.xy)*.5*uRes,cn=(R.xy+R.zw)*.5*uRes;
+  vec2 dd=abs(gl_FragCoord.xy-cn)-hs+uRad;
+  float mask=smoothstep(1.2,-1.2,length(max(dd,0.))+min(max(dd.x,dd.y),0.)-uRad);
+  if(mask<=0.)return vec4(0.);
   float H=R.w-R.y,W=R.z-R.x;
   vec2 q=vec2((uv.x-R.x)/W,(uv.y-R.y)/H);
   float amp=.008+ag*.03;
@@ -92,7 +98,7 @@ vec4 tank(vec2 uv,vec2 P,vec4 R,vec4 S,float ag,vec3 tint,float t,float cau,vec2
   float mist=fbm(vec2(q.x*3.2,q.y*4.2)+t*.16);
   col=mix(col,vec3(.72,.88,.92)*.8,S.w*(.4+.5*mist));
   a=max(a,S.w*.55*(.4+.6*mist));
-  return vec4(col,a);
+  return vec4(col,a*mask);
 }
 
 void main(){
@@ -153,7 +159,7 @@ void main(){
   gl_FragColor=vec4(col,1.);
 }`;
   const VERT="attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}";
-  const api={ok:false,error:"",quality:2,calm:false};
+  const api={ok:false,error:"",quality:2,calm:false,radius:22};
   let canvas,gl,prog,loc={},N=1;
   let scale=.55,maxScale=.55,minScale=.3,dprCap=1.5;
   let clock=0,real=0,frames=0,spent=0,fast=0,W=1,H=1,asp=1;
@@ -178,7 +184,7 @@ void main(){
       gl.attachShader(prog,compile(gl.FRAGMENT_SHADER,"#define N "+N+"\n"+FRAG));
       gl.bindAttribLocation(prog,0,"p");gl.linkProgram(prog);
       if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(prog)||"link failed");
-      for(const n of ["uRes","uTime","uMood","uDanger","uRip","uRipC","uRA","uRB","uSA","uSB","uAg","uCA","uCB"])loc[n]=gl.getUniformLocation(prog,n);
+      for(const n of ["uRes","uTime","uMood","uDanger","uRip","uRipC","uRA","uRB","uSA","uSB","uAg","uCA","uCB","uRad"])loc[n]=gl.getUniformLocation(prog,n);
       const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
       gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
@@ -241,6 +247,7 @@ void main(){
     gl.uniform1f(loc.uTime,clock);
     gl.uniform1f(loc.uMood,mood);
     gl.uniform1f(loc.uDanger,dangerNow);
+    gl.uniform1f(loc.uRad,api.radius*canvas.width/W);
     for(let i=0;i<N;i++){
       const r=rips[i];
       if(r&&real-r.t0<3.4){rA[i*4]=r.x;rA[i*4+1]=r.y;rA[i*4+2]=real-r.t0;rA[i*4+3]=r.amp;rC[i*4]=r.c[0];rC[i*4+1]=r.c[1];rC[i*4+2]=r.c[2];rC[i*4+3]=0}
