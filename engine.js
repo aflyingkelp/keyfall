@@ -66,7 +66,8 @@ function createGame(roster,customText){
 
   const skill=p=>Math.max(0,Math.min(1,((p.wpm||45)-20)/100));
   const enemies=p=>players.filter(o=>o.team!==p.team&&!o.dead);
-  const say=(p,m)=>{p.msg=m};
+  const say=(p,m)=>{p.msg=m;p.msgn=(p.msgn||0)+1};
+  const fx=(kind,from,to,n,extra)=>g.fx.push(Object.assign({kind,from,to,n:n||0},extra));
   const retarget=p=>{const e=enemies(p);p.target=e.length?sample(e).i:-1};
   players.forEach(p=>{const e=enemies(p);p.target=e.length?e[p.i%e.length].i:-1});
 
@@ -81,13 +82,15 @@ function createGame(roster,customText){
   }
   function bounce(p,o,n,banked){
     if(!o||o.dead)return;
-    o.pending.push({n,t:DELAY,banked,from:p.i});p.sent+=n;g.fx.push({from:p.i,to:o.i,n});say(p,"REFLECTED "+n);
+    o.pending.push({n,t:DELAY,banked,from:p.i});p.sent+=n;fx("reflect",p.i,o.i,n,{banked});say(p,"REFLECTED "+n);
   }
-  function reward(p,banked){p.boost=banked?4:2;p.mult=banked?3:2;say(p,`BLOCKED! x${p.mult} for ${p.boost}`)}
+  function reward(p,banked){p.boost=banked?4:2;p.mult=banked?3:2;fx("block",p.i,p.i,banked?2:1,{banked});say(p,`BLOCKED! x${p.mult} for ${p.boost}`)}
   function attack(p,o,lines,banked){
+    const asked=lines;
     lines=cancel(p,lines);
+    if(lines<asked)fx("cancel",p.i,p.i,asked-lines);
     if(!lines||!o||o.dead)return 0;
-    p.sent+=lines;g.fx.push({from:p.i,to:o.i,n:lines});
+    p.sent+=lines;fx(banked?"fire":"hit",p.i,o.i,lines);
     if(o.bot&&!o.ghost&&banked&&!p.fog){
       if(!o.mirCool&&Math.random()<.03+.22*skill(o))mirror(o);
       else if(!o.cool&&Math.random()<.1+.55*skill(o))wall(o);
@@ -96,7 +99,7 @@ function createGame(roster,customText){
     if(o.mir>0){o.mir=0;bounce(o,p,lines,banked)}
     else if(o.wall>0){o.wall=0;reward(o,banked)}
     else{
-      const soak=Math.min(o.armor,lines);o.armor-=soak;lines-=soak;
+      const soak=Math.min(o.armor,lines);o.armor-=soak;lines-=soak;if(soak)fx("soak",o.i,o.i,soak);
       if(lines)o.pending.push({n:lines,t:DELAY,banked,from:p.i});
     }
     return sent;
@@ -106,7 +109,7 @@ function createGame(roster,customText){
     p.cool=COOL;
     const fresh=p.pending.filter(x=>DELAY-x.t<=WINDOW);
     if(fresh.length){p.pending=p.pending.filter(x=>!fresh.includes(x));reward(p,fresh.some(x=>x.banked))}
-    else{p.wall=WINDOW;say(p,"WALL up")}
+    else{p.wall=WINDOW;fx("wall",p.i,p.i,1);say(p,"WALL up")}
   }
   function mirror(p){
     if(p.mirCool>0)return say(p,"mirror recharging");
@@ -114,12 +117,12 @@ function createGame(roster,customText){
     const fresh=p.pending.filter(x=>DELAY-x.t<=WINDOW/2);
     p.pending=p.pending.filter(x=>!fresh.includes(x));
     if(fresh.length)for(const x of fresh)bounce(p,players[x.from],x.n,x.banked);
-    else{p.mir=WINDOW/2;say(p,"MIRROR up")}
+    else{p.mir=WINDOW/2;fx("mirror",p.i,p.i,1);say(p,"MIRROR up")}
   }
   function release(p){
     if(p.bank<1)return say(p,"bank is empty");
     const n=Math.floor(p.bank*heat(p));p.bank=0;p.age=0;
-    say(p,"FIRE "+n);attack(p,players[p.target],n,true);
+    say(p,"FIRE "+n);fx("launch",p.i,p.target,n);attack(p,players[p.target],n,true);
   }
   function bomb(p){
     const o=players[p.target];
@@ -128,7 +131,7 @@ function createGame(roster,customText){
     p.bombCool=15;
     let c=pools.all.filter(w=>w.length>=6&&w.length<=8&&!o.stack.includes(w));
     const w=sample(c.length?c:pools.all);
-    o.stack.unshift(w);o.bomb={word:w,fuse:6};say(p,"BOMB planted");
+    o.stack.unshift(w);o.bomb={word:w,fuse:6};fx("bomb",p.i,o.i,1);say(p,"BOMB planted");
   }
   function swap(p){
     const o=players[p.target];
@@ -136,22 +139,22 @@ function createGame(roster,customText){
     if(!o||o.dead)return;
     p.swapped=true;
     [p.stack,o.stack]=[o.stack,p.stack];[p.bomb,o.bomb]=[o.bomb,p.bomb];
-    say(p,"SWAPPED BOARDS");say(o,"BOARDS SWAPPED");
+    fx("swap",p.i,o.i,1);say(p,"SWAPPED BOARDS");say(o,"BOARDS SWAPPED");
   }
   function fog(p){
     if(p.fogCool>0)return say(p,"fog recharging");
-    p.fog=2;p.fogCool=10;say(p,"FOG");
+    p.fog=2;p.fogCool=10;fx("fog",p.i,p.i,1);say(p,"FOG");
   }
-  function dig(p){const w=p.stack.shift();if(p.bomb&&p.bomb.word===w)p.bomb=null}
+  function dig(p){const w=p.stack.shift();if(p.bomb&&p.bomb.word===w){p.bomb=null;fx("defuse",p.i,p.i,1)}fx("dig",p.i,p.i,1)}
   function overheat(p){
-    p.pending.push({n:p.hot+1,t:1,banked:false,from:p.i});p.hot=0;p.combo=0;p.b2b=0;say(p,"OVERHEAT!");
+    p.pending.push({n:p.hot+1,t:1,banked:false,from:p.i});p.hot=0;p.combo=0;p.b2b=0;fx("overheat",p.i,p.i,1);say(p,"OVERHEAT!");
   }
   function complete(p,o,word,clean,kind,victimHot){
     p.chars+=word.length+1;
     if(clean){p.combo++;p.best=Math.max(p.best,p.combo)}else p.combo=0;
     if(kind==="shield"){
       p.hot=0;
-      p.armor=Math.min(4,p.armor+cancel(p,clean?3:2));return say(p,"SHIELD");
+      const amt=clean?3:2,left=cancel(p,amt);p.armor=Math.min(4,p.armor+left);fx("shield",p.i,p.i,amt-left,{armor:p.armor});return say(p,"SHIELD");
     }
     let power=kind==="big"?4+p.hot:kind==="steal"?4+victimHot:kind==="small"?1:word.length>=7?1.5:.5;
     const tags=[];
@@ -196,7 +199,7 @@ function createGame(roster,customText){
       p.typed="";p.live=false;p.dirty=false;
       if(kind==="dig")dig(p);
       p.log.push({t:g.time,kind:kind==="steal"?"big":kind,word:w,clean,bank:p.banking});
-      if(kind==="steal"&&o){victimHot=o.hot;o.hot=0;o.hand=deal();clearTyped(o)}
+      if(kind==="steal"&&o){fx("steal",p.i,o.i,1);victimHot=o.hot;o.hot=0;o.hand=deal();clearTyped(o)}
       complete(p,o,w,clean,kind,victimHot);
       if(kind!=="dig"&&kind!=="steal")p.hand=deal(p.hot);
     }else if(CMDS.includes(v)){
@@ -260,7 +263,7 @@ function createGame(roster,customText){
 
   function knockOut(){
     for(const p of players)if(!p.dead&&p.stack.length>MAX){
-      p.place=players.filter(o=>!o.dead).length;p.dead=true;p.typed="";p.live=false;p.pending=[];say(p,"KNOCKED OUT");
+      p.place=players.filter(o=>!o.dead).length;p.dead=true;p.typed="";p.live=false;p.pending=[];fx("ko",p.i,p.i,1);say(p,"KNOCKED OUT");
     }
     for(const p of players)if(!p.dead&&(p.target<0||players[p.target].dead))retarget(p);
     const teams=new Set(players.filter(p=>!p.dead).map(p=>p.team));
@@ -273,9 +276,9 @@ function createGame(roster,customText){
       if(p.dead)continue;
       for(const k of ["wall","cool","mir","mirCool","bombCool","fog","fogCool"])p[k]=Math.max(0,p[k]-dt);
       if(p.bank)p.age+=dt;
-      if(p.bomb&&(p.bomb.fuse-=dt)<=0){p.bomb=null;for(let i=0;i<3;i++)p.stack.push(pick());say(p,"BOOM +3")}
+      if(p.bomb&&(p.bomb.fuse-=dt)<=0){p.bomb=null;for(let i=0;i<3;i++)p.stack.push(pick());fx("boom",p.i,p.i,3);say(p,"BOOM +3")}
       for(const x of p.pending)x.t-=dt;
-      while(p.pending.length&&p.pending[0].t<=0)for(let n=p.pending.shift().n;n>0;n--)p.stack.push(pick());
+      while(p.pending.length&&p.pending[0].t<=0){const n=p.pending.shift().n;for(let k=n;k>0;k--)p.stack.push(pick());fx("land",p.i,p.i,n)}
     }
     for(const p of players)if(p.bot&&!p.dead)bot(p,dt);
     knockOut();dropOrphans();
@@ -290,7 +293,7 @@ function createGame(roster,customText){
       return {time:g.time,over:g.over,winner:g.winner,fx:g.fx,players:players.map(p=>{
         const o={i:p.i,name:p.name,team:p.team,watch:watchOf(p),stack:p.stack,bomb:p.bomb,pending:p.pending,dead:p.dead,place:p.place,target:p.target,
           msg:p.msg,bank:p.bank,age:p.age,banking:p.banking,armor:p.armor,hot:p.hot,cool:p.cool,mirCool:p.mirCool,bombCool:p.bombCool,fog:p.fog,fogCool:p.fogCool,
-          swapped:p.swapped,boost:p.boost,mult:p.mult,chars:p.chars};
+          swapped:p.swapped,boost:p.boost,mult:p.mult,chars:p.chars,combo:p.combo,wall:p.wall,mir:p.mir,msgn:p.msgn|0};
         if(p.i===me)Object.assign(o,{hand:p.hand,typed:p.typed,resets:p.resets,keys:p.keys,errs:p.errs,sent:p.sent,best:p.best});
         return o;
       })};
@@ -302,6 +305,7 @@ function createGame(roster,customText){
 function teamOf(mode,i){return mode==="2v2"?(i<2?0:1):i}
 function sizeOf(mode,size){return mode==="1v1"?2:mode==="2v2"?4:Math.max(3,Math.min(16,size|0||8))}
 
-const KF={createGame,choices,watchOf,cleanList,teamOf,sizeOf,isCmd,heat,CMDS,MAX};
+const COOLS={wall:COOL,mirror:12,bomb:15,fog:10};
+const KF={createGame,choices,watchOf,cleanList,teamOf,sizeOf,isCmd,heat,CMDS,MAX,BANKMAX,COOLS,DELAY,WINDOW};
 if(typeof module!=="undefined")module.exports=KF;else root.KF=KF;
 })(this);

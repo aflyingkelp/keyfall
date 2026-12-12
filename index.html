@@ -253,7 +253,7 @@ function effects(fx){
   const root=$("#game").getBoundingClientRect(),foe=shownFoe();
   const spot=i=>{const e=i===me?$("#you .well"):i===foe.i?$("#foe .well"):minis.find(m=>m.i===i)?.b;return e&&e.getBoundingClientRect()};
   for(const f of fx){
-    if(f.from===me||f.to===me){
+    if((f.from===me||f.to===me)&&f.from!==f.to&&["hit","fire","reflect"].includes(f.kind||"hit")){
       const a=spot(f.from),b=spot(f.to);if(!a||!b)continue;
       const d=el("div",undefined,"shot"),s=1+Math.min(f.n,5)*.3;d.style.background=f.from===me?"var(--you)":"var(--foe)";$("#game").append(d);
       d.animate([{transform:`translate(${a.left-root.left+a.width/2}px,${a.top-root.top+a.height/2}px) scale(${s})`},{transform:`translate(${b.left-root.left+b.width/2}px,${b.bottom-root.top-20}px) rotate(270deg) scale(${s})`}],{duration:320,easing:"ease-in"}).onfinish=()=>d.remove();
