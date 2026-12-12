@@ -114,8 +114,8 @@ details{width:100%;text-align:left}
 <script src="words.js"></script>
 <script src="engine.js"></script>
 <script src="room.js"></script>
-<script src="firebase-config.js"></script>
-<script src="firebase-net.js"></script>
+<script src="supabase-config.js"></script>
+<script src="supabase-net.js"></script>
 <script>
 const $=s=>document.querySelector(s), input=$("#in");
 const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
@@ -136,7 +136,7 @@ function changed(){
 }
 function lobby(){
   const inRoom=online&&room,host=isHost();
-  $("#where").hidden=!window.KF_SERVER&&!window.KF_FIREBASE_CONFIG;$("#solo").setAttribute("aria-pressed",!online);$("#online").setAttribute("aria-pressed",online);
+  $("#where").hidden=!window.KF_SERVER&&!window.KF_SUPABASE_CONFIG;$("#solo").setAttribute("aria-pressed",!online);$("#online").setAttribute("aria-pressed",online);
   $("#join").hidden=!online||!!room;
   $("#room").textContent=inRoom?`Room ${room.code}. Friends join with this code.${host?"":" Waiting for the host to start."}`:"";
   $("#modes").replaceChildren(...[["1v1","1v1"],["2v2","2v2"],["royale","Battle royale"]].map(([k,n])=>{
@@ -301,7 +301,7 @@ addEventListener("keydown",e=>{
 function connect(){
   if(ws){ws.onclose=null;ws.close()}
   $("#sub").textContent="Connecting…";
-  ws=window.KF_SERVER?new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host):KFNet(window.KF_FIREBASE_CONFIG);
+  ws=window.KF_SERVER?new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host):KFNet(window.KF_SUPABASE_CONFIG);
   ws.onopen=()=>send({t:"join",name:$("#nick").value,code:$("#code").value});
   ws.onmessage=e=>{
     const m=JSON.parse(e.data);

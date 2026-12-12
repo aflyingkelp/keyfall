@@ -7,20 +7,19 @@ A typing PvP game: pick words to attack, shield or dig, bank and fire, and block
 Open `index.html` in a browser, or turn on GitHub Pages for this repo
 (Settings > Pages > Deploy from a branch > `main`, `/ (root)`).
 
-## Play with friends online (Firebase, free)
-Works from the GitHub Pages link. One-time setup:
-1. At [console.firebase.google.com](https://console.firebase.google.com), create a project.
-2. **Authentication** > Get started > Sign-in method > turn on **Anonymous**.
-3. **Realtime Database** > Create database (locked mode). In its **Rules** tab, paste `database.rules.json` and publish.
-4. **Project settings** > Your apps > add a **Web** app. Copy the `firebaseConfig` values (it must include `databaseURL`)
-   into `firebase-config.js` as `window.KF_FIREBASE_CONFIG = { ... };` and commit.
-
-Then everyone opens the page, picks **Play online** and enters the same room code. The host presses Play. Bots fill empty slots.
+## Play with friends online (Supabase)
+Works from the GitHub Pages link, with nothing to install. Everyone opens the page, picks **Play online**
+and types the same room code. The host presses Play. Bots fill empty slots.
 
 The first person in a room is the host, and their browser runs the match. They should keep the tab visible;
-if they leave, the room closes. A host could cheat, so play with people you trust.
+if they leave, the room closes. A host could cheat, and anyone who knows a room code can join it, so use a
+code your friends will guess less easily than `abc`.
 
-## Play on your own network (no Firebase)
+It uses Supabase Realtime broadcast only: no tables or accounts. `supabase-config.js` holds the project URL and
+publishable key, which are meant to be public. The free plan allows 100 messages a second per project,
+which is plenty for a few players but too tight for a full 16-player room.
+
+## Play on your own network
 Install [Node.js](https://nodejs.org), run `node server.js` and open http://localhost:3000.
 Friends on the same Wi-Fi use the other address it prints.
 
@@ -29,5 +28,5 @@ Friends on the same Wi-Fi use the other address it prints.
 - `engine.js`: the rules
 - `words.js`: word lists
 - `room.js`: online lobby and match
-- `firebase-net.js`, `firebase-config.js`, `database.rules.json`: Firebase play
+- `supabase-net.js`, `supabase-config.js`: online play through Supabase
 - `server.js`: local network play

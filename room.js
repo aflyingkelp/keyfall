@@ -1,4 +1,4 @@
-// One online room: lobby and match. Used by server.js and by the host's browser in Firebase games.
+// One online room: lobby and match. Used by server.js.
 (function(root){
 function createRoom(code,KF,onEmpty){
 const r={code,clients:[],mode:"1v1",size:8,wpms:Array(16).fill(45),game:null,timer:null,count:0};

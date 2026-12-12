@@ -6,7 +6,7 @@ const file=n=>fs.readFileSync(path.join(__dirname,n),"utf8");
 const page=()=>file("index.html").replace('<script src="words.js">','<script>window.KF_SERVER=true</script>\n<script src="words.js">');
 const server=http.createServer((req,res)=>{
   const url=req.url.split("?")[0];
-  const scripts=["engine.js","words.js","room.js","firebase-config.js","firebase-net.js"];
+  const scripts=["engine.js","words.js","room.js","supabase-config.js","supabase-net.js"];
   const hit=url==="/"?["text/html",page()]:scripts.includes(url.slice(1))?["text/javascript",file(url.slice(1))]:null;
   if(!hit){res.writeHead(404);return res.end("not found")}
   res.writeHead(200,{"content-type":hit[0]+"; charset=utf-8"});res.end(hit[1]);
