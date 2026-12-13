@@ -1,7 +1,9 @@
 // Keyfall rules. The same file runs in the browser (bot games) and on the server (online games).
 (function(root){
 const W = typeof module!=="undefined" ? require("./words.js") : {WORDS:KF_WORDS,HARD:KF_HARD};
-const MAX=12, DELAY=3, BANKMAX=6, WINDOW=.8, COOL=8;
+const MAX=12, DELAY=3, BANKMAX=6, WINDOW=.8, COOL=8, LAST=8, STEP=.05;
+// letters mode: no letter that starts a command (f w m b s), and digging letters never start a hand word
+const DIG="aeioulnrt".split(""), HAND="cdghjkpqvxyz".split(""), ALPHA="abcdefghijklmnopqrstuvwxyz".split("");
 const CMDS=["fire","wall","fog","mirror","bomb","swap"];
 const KINDS=["shield","small","big"];
 const sample=l=>l[Math.random()*l.length|0];
@@ -47,9 +49,21 @@ function choices(players,i){
 // roster: [{name, team, wpm}] where wpm is set for bots only; ghost: recorded events
 function createGame(roster,customText,opts){
   opts=opts||{};
-  const pools=makePools(customText);
-  const pick=()=>sample(pools.all);
+  // every random choice comes from one seeded stream, so a match can be replayed from its inputs
+  const seed=(opts.seed!=null?opts.seed:Math.random()*4294967296)>>>0;
+  let rs=seed;
+  const rnd=()=>{rs=(rs+0x6D2B79F5)|0;let t=Math.imul(rs^(rs>>>15),1|rs);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296};
+  const sample=l=>l[rnd()*l.length|0];
+  const L=!!opts.letters;
+  const pools=makePools(L?"":customText);
+  const pick=()=>L?sample(DIG):sample(pools.all);
+  const roster0=roster.map(r=>({name:r.name,team:r.team,wpm:r.wpm||0,ghost:r.ghost||null}));
+  const rec=[];
   function deal(hot=0){
+    if(L){
+      const first=[],one=()=>{let c;do{c=sample(HAND)}while(first.includes(c));first.push(c);return c};
+      return {shield:one(),small:one(),big:one()+sample(ALPHA)};
+    }
     const used=[];
     const take=(list,test=()=>true)=>{
       const fresh=w=>!used.includes(w[0]);
@@ -63,7 +77,7 @@ function createGame(roster,customText,opts){
     charge:0,bank:0,age:0,banking:false,armor:0,combo:0,best:0,b2b:0,hot:0,sent:0,chars:0,keys:0,errs:0,
     wall:0,cool:0,mir:0,mirCool:0,bomb:null,bombCool:0,fog:0,fogCool:0,swapped:false,boost:0,mult:1,
     dead:false,place:0,log:[],ai:{plan:null,acc:0,goal:4,seen:"",gi:0,gprev:0,retarget:0}}));
-  const g={players,time:0,over:false,winner:null,fx:[],hist:[]};
+  const g={players,time:0,steps:0,over:false,winner:null,fx:[],hist:[]};
   let histT=0;
   // teammates can share one bank
   if(opts.sharedBank){
@@ -103,8 +117,8 @@ function createGame(roster,customText,opts){
     p.sent+=lines;fx(banked?"fire":"hit",p.i,o.i,lines);
     if(o.bot&&!o.ghost&&banked&&!p.fog){
       // a bot that sees "fire" being typed can start a wall or mirror early
-      if(!o.mirCool&&Math.random()<.05+.25*skill(o))mirror(o);
-      else if(!o.cool&&Math.random()<.15+.6*skill(o))wall(o);
+      if(!o.mirCool&&rnd()<.05+.25*skill(o))mirror(o);
+      else if(!o.cool&&rnd()<.15+.6*skill(o))wall(o);
     }
     const sent=lines;
     if(o.mir>0){o.mir=0;bounce(o,p,lines,banked)}
@@ -175,7 +189,7 @@ function createGame(roster,customText,opts){
       if(kind==="big"){if(p.b2b){power+=1;tags.push("B2B x"+p.b2b)}p.b2b++}
     }else{p.b2b=0;power*=.5}
     power*=1+Math.max(0,g.time-60)/90;
-    if(p.stack.length>=8){power*=1.5;tags.push("LAST STAND")}
+    if(p.stack.length>=LAST){power*=1.5;tags.push("LAST STAND")}
     if(p.boost){power*=p.mult;p.boost--;tags.push("x"+p.mult)}
     if(p.banking){
       if(!p.bank)p.age=0;
@@ -238,36 +252,36 @@ function createGame(roster,customText,opts){
     const incoming=p.pending.reduce((n,x)=>n+x.n,0);
     let word,kind;
     if(p.bank>=1&&(p.bank>=a.goal||p.stack.length>8)){
-      word="fire";a.goal=3+Math.random()*3;
-      if(!p.fogCool&&p.bank>=3&&Math.random()<.6*s)fog(p); // hide the fire from the target
+      word="fire";a.goal=3+rnd()*3;
+      if(!p.fogCool&&p.bank>=3&&rnd()<.6*s)fog(p); // hide the fire from the target
     }
-    else if(!p.swapped&&o&&(p.stack.length>=10||(p.stack.length>=7&&p.stack.length-o.stack.length>=3))&&Math.random()<.25+.6*s)word="swap";
-    else if(!p.bombCool&&o&&!o.bomb&&Math.random()<(o.stack.length>=7?.25:.03)+.12*s)word="bomb";
+    else if(!p.swapped&&o&&(p.stack.length>=10||(p.stack.length>=7&&p.stack.length-o.stack.length>=3))&&rnd()<.25+.6*s)word="swap";
+    else if(!p.bombCool&&o&&!o.bomb&&rnd()<(o.stack.length>=7?.25:.03)+.12*s)word="bomb";
     else{
-      kind=p.bomb?"dig":incoming>=3&&Math.random()<.7?"shield":p.stack.length&&(p.stack.length>=5||Math.random()<.5)?"dig":Math.random()<.15+.45*s?"big":"small";
+      kind=p.bomb?"dig":incoming>=3&&rnd()<.7?"shield":p.stack.length&&(p.stack.length>=5||rnd()<.5)?"dig":rnd()<.15+.45*s?"big":"small";
       word=kind==="dig"?p.stack[0]:p.hand[kind];
-      if(!p.fogCool&&kind==="big"&&Math.random()<.05+.3*s)fog(p);
+      if(!p.fogCool&&kind==="big"&&rnd()<.05+.3*s)fog(p);
     }
-    const typo=kind&&Math.random()<.18-.14*s?1+(Math.random()*(word.length-1)|0):-1;
-    return {word,kind,typo,cps:p.wpm/12/(kind==="big"?1.35:1)*(.85+Math.random()*.3)};
+    const typo=kind&&rnd()<.18-.14*s?1+(rnd()*(word.length-1)|0):-1;
+    return {word,kind,typo,cps:p.wpm/12/(kind==="big"?1.35:1)*(.85+rnd()*.3)};
   }
   // bots react to a hit that just arrived, with a reaction time that shrinks as they get faster
   function react(p,dt){
     const s=skill(p),fresh=p.pending.filter(x=>DELAY-x.t<=WINDOW),n=fresh.reduce((a,x)=>a+x.n,0);
-    if(n<2||Math.random()>1-Math.exp(-(.8+3*s*s)*dt))return;
+    if(n<2||rnd()>1-Math.exp(-(.8+3*s*s)*dt))return;
     const early=fresh.some(x=>DELAY-x.t<=WINDOW/2);
-    if(n>=4&&early&&!p.mirCool&&Math.random()<.15+.35*s)mirror(p);
+    if(n>=4&&early&&!p.mirCool&&rnd()<.15+.35*s)mirror(p);
     else if(!p.cool)wall(p);
   }
   function bot(p,dt){
     const a=p.ai,t=players[p.target];
     if(!p.ghost)react(p,dt);
     if(!p.ghost){
-      if((a.retarget-=dt)<=0){a.retarget=6+Math.random()*8;retarget(p)}
+      if((a.retarget-=dt)<=0){a.retarget=6+rnd()*8;retarget(p)}
       const w=t&&!t.dead&&watchOf(t);
       if(w&&w.kind==="big"&&w.n>=3&&a.seen!==w.word){
         a.seen=w.word;
-        if(Math.random()<.08+.42*skill(p)){p.typed="";p.live=false;a.plan={word:w.word,kind:"steal",typo:-1,cps:p.wpm/12}}
+        if(rnd()<.08+.42*skill(p)){p.typed="";p.live=false;a.plan={word:w.word,kind:"steal",typo:-1,cps:p.wpm/12}}
       }
     }
     if(!a.plan)a.plan=plan(p);
@@ -280,7 +294,7 @@ function createGame(roster,customText,opts){
       if(p.typed.length===q.typo){q.typo=-1;input(p.i,p.typed+(w[p.typed.length]==="q"?"z":"q"));continue}
       const next=w.slice(0,p.typed.length+1);
       input(p.i,next);
-      if(next===w){a.plan=null;a.acc-=1;if(w==="fire")p.banking=Math.random()<.6}
+      if(next===w){a.plan=null;a.acc-=1;if(w==="fire")p.banking=rnd()<.6}
     }
   }
 
@@ -292,7 +306,10 @@ function createGame(roster,customText,opts){
     const teams=new Set(players.filter(p=>!p.dead).map(p=>p.team));
     if(teams.size<=1){g.over=true;g.winner=teams.size?[...teams][0]:null}
   }
-  function tick(dt){
+  // the match always advances in fixed steps, so it plays out the same however the frames fall
+  let acc=0;
+  function tick(dt){acc+=dt;while(acc>=STEP-1e-9&&!g.over){acc-=STEP;step(STEP);g.steps++}}
+  function step(dt){
     if(g.over)return;
     g.time+=dt;
     const seen=new Set();
@@ -309,11 +326,14 @@ function createGame(roster,customText,opts){
     knockOut();dropOrphans();
   }
   return Object.assign(g,{
-    input,tick,
-    target(i,j){const p=players[i],o=players[j];if(p&&o&&!o.dead&&o.team!==p.team){p.target=j;dropOrphans()}},
-    bank(i){const p=players[i];if(p)p.banking=!p.banking},
-    leave(i){const p=players[i];if(p&&opts.forfeit&&!p.dead){p.place=players.filter(o=>!o.dead).length;p.dead=true;p.typed="";p.live=false;p.pending=[];knockOut();return}
+    input(i,v){if(!g.over)rec.push([g.steps,0,i,String(v)]);input(i,v)},
+    tick,
+    target(i,j){rec.push([g.steps,1,i,j|0]);const p=players[i],o=players[j];if(p&&o&&!o.dead&&o.team!==p.team){p.target=j;dropOrphans()}},
+    bank(i){rec.push([g.steps,2,i]);const p=players[i];if(p)p.banking=!p.banking},
+    leave(i){rec.push([g.steps,3,i]);const p=players[i];if(p&&opts.forfeit&&!p.dead){p.place=players.filter(o=>!o.dead).length;p.dead=true;p.typed="";p.live=false;p.pending=[];knockOut();return}
       if(p){p.bot=true;p.wpm=p.wpm||40;p.typed="";p.live=false;p.name+=" (bot)"}},
+    // everything needed to play this match again: the seed, the roster and what people pressed
+    replay:()=>({v:1,seed,roster:roster0,words:customText||"",opts:{sharedBank:!!opts.sharedBank,letters:L,forfeit:!!opts.forfeit},events:rec,steps:g.steps,time:g.time,winner:g.winner}),
     // what one person is allowed to see
     view(me){
       return {time:g.time,over:g.over,winner:g.winner,fx:g.fx,hist:g.over?g.hist:undefined,players:players.map(p=>{
@@ -334,6 +354,12 @@ function teamOf(mode,i,size){return mode==="custom"?(i<split(size)[0]?0:1):mode=
 function sizeOf(mode,size){return mode==="custom"?split(size).reduce((a,b)=>a+b):mode==="1v1"||mode==="ranked"?2:mode==="2v2"?4:Math.max(3,Math.min(16,size|0||8))}
 
 const COOLS={wall:COOL,mirror:12,bomb:15,fog:10};
-const KF={split,createGame,choices,watchOf,cleanList,teamOf,sizeOf,isCmd,heat,CMDS,MAX,BANKMAX,COOLS,DELAY,WINDOW};
+function replayOf(data){
+  const g=createGame(data.roster,data.words,Object.assign({},data.opts,{seed:data.seed})),ev=data.events;let k=0;
+  const feed=()=>{while(k<ev.length&&ev[k][0]<=g.steps){const [,t,i,v]=ev[k++];if(t===0)g.input(i,v);else if(t===1)g.target(i,v);else if(t===2)g.bank(i);else g.leave(i)}};
+  g.seek=n=>{feed();while(g.steps<n&&!g.over){g.tick(STEP);feed()}};
+  return g;
+}
+const KF={split,createGame,replayOf,LAST,STEP,choices,watchOf,cleanList,teamOf,sizeOf,isCmd,heat,CMDS,MAX,BANKMAX,COOLS,DELAY,WINDOW};
 if(typeof module!=="undefined")module.exports=KF;else root.KF=KF;
 })(this);

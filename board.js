@@ -28,7 +28,8 @@ window.Board=(function(){
     r.well=el("div","well");r.fill=el("div","fillcss");r.inc=el("div","incss");r.rows=el("div","rows");
     r.dome=el("div","dome");r.flash=el("div","flash");r.callout=el("div","callout");r.callout.setAttribute("role","status");
     r.ko=el("div","ko");r.ko.append(el("span",undefined,"Knocked out"));
-    r.well.append(r.fill,r.inc,r.rows,r.dome,r.flash,r.callout,r.ko);
+    r.mark=el("div","lastmark");r.mark.append(el("span",undefined,"Last stand"));
+    r.well.append(r.fill,r.inc,r.rows,r.mark,r.dome,r.flash,r.callout,r.ko);
     const box=el("div","tankbox");box.append(r.gauge,r.well);
     r.bank=chip("bank","Bank");
     const abil=el("div","abil");
@@ -86,7 +87,7 @@ window.Board=(function(){
       r._cmb=p.combo;
       if(p.combo>1){r.combo.textContent=p.combo+" combo";r.combo.hidden=false;restart(r.combo,"pop")}else r.combo.hidden=true;
     }
-    rows(r,p);
+    rows(r,p);cls(r.mark,"on",!p.dead&&p.stack.length>=KF.LAST);
     if(p.bomb&&r.bombRow){sty(r.bombRow,"--fuse",R1(Math.max(0,p.bomb.fuse)/6));txt(r.bombRow.lastChild,Math.ceil(Math.max(0,p.bomb.fuse)))}
     let k=0;const state=[];
     for(const g of p.pending)for(let i=0;i<g.n;i++){if(k<12)state[k]=g.t<1?2:1;k++}

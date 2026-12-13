@@ -39,3 +39,9 @@ Settings (water quality, effects, sound, calm mode) are in the menu. The water f
 1v1, 2v2, battle royale, Custom (any team size against any other, up to 8 a side, with an option for teammates to share one bank) and Ranked (online only: you queue, get matched with a real player of close rating, and the winner gains rating; leaving a match counts as a loss). Ratings are stored in your browser, so they are an honor system and the host of a match could cheat. Hotkeys: arrows or `[` `]` change target, number keys pick the nth enemy, Tab switches between sending and banking.
 
 `rank-net.js` is the ranked matchmaking queue (Supabase Realtime broadcast, no tables).
+
+## Letters only and replays
+
+- **Letters only** (a checkbox in the match setup, works in every mode): digging and shield and small moves are a single key, a big attack is two keys, and the commands (fire, wall, fog, mirror, bomb, swap) stay as words. Stealing a big word is off in this mode.
+- **Last stand** is marked on each tank with a dashed line at the eighth row. The line turns solid while that tank is at or above it.
+- **Replays** are saved in your browser (the last 8) and can be exported and imported as files. A match is stored as its random seed plus what each person pressed, and the engine always runs in fixed 50 ms steps, so a replay plays out identically and can be paused, slowed, sped up and scrubbed. Online, the host sends the finished replay to everyone in the room. If `words.js` changes, older replays can drift.

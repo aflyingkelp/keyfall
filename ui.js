@@ -40,10 +40,10 @@ window.addEventListener("resize",()=>{Sea.resize();FX.resize()});
 
 /* ---------- state ---------- */
 let mode="1v1",wpms=Array(16).fill(45),local=null,view=null,me=0,count=0,playing=false,ws=null,room=null,online=false,resets=0,minis=[];
-let ta=3,tb=3,shared=false,ranked=null,queue=null,rankedOnline=false,startSent=false,gmode="water",gdata=null,elo=Object.assign({r:800,games:0},load("kf-elo",{}));
+let ta=3,tb=3,shared=false,letters=false,ranked=null,queue=null,rankedOnline=false,startSent=false,gmode="water",gdata=null,elo=Object.assign({r:800,games:0},load("kf-elo",{}));
 let saved=load("kf-ghost",null),ys=null,fs=null,juice=null,lv=[0,0],ag=[0,0];
 let beat=0,tickAt=-1,shownCount=-1,lastTyped="",last=performance.now();
-{const s=load("kf-setup",null);if(s&&NAMES[s.mode]&&Array.isArray(s.wpms)){mode=s.mode;wpms=Array.from({length:16},(_,i)=>+s.wpms[i]||45);$("#size").value=s.size;$("#all").value=s.all;ta=s.ta||3;tb=s.tb||3;shared=!!s.shared}}
+{const s=load("kf-setup",null);if(s&&NAMES[s.mode]&&Array.isArray(s.wpms)){mode=s.mode;wpms=Array.from({length:16},(_,i)=>+s.wpms[i]||45);$("#size").value=s.size;$("#all").value=s.all;ta=s.ta||3;tb=s.tb||3;shared=!!s.shared;letters=!!s.letters}}
 $("#allr").value=$("#all").value;fill($("#allr"));
 $("#nick").value=store.get("kf-nick")||"";$("#list").value=store.get("kf-words")||"";
 
@@ -54,8 +54,8 @@ const isHost=()=>!online||(room&&room.host);
 const clampWpm=v=>Math.max(10,Math.min(250,v|0||45));
 const note=s=>{$("#notice").textContent=s||""};
 function changed(){
-  store.set("kf-setup",JSON.stringify({mode,wpms,size:$("#size").value,all:$("#all").value,ta,tb,shared}));
-  if(online&&room&&room.host)send({t:"set",mode,size:code(),wpms,shared});
+  store.set("kf-setup",JSON.stringify({mode,wpms,size:$("#size").value,all:$("#all").value,ta,tb,shared,letters}));
+  if(online&&room&&room.host)send({t:"set",mode,size:code(),wpms,shared,letters});
   lobby();
 }
 
@@ -81,8 +81,8 @@ function lobby(){
   document.querySelector(".speed").hidden=$("#presets").hidden=rk;
   $("#rankbox").replaceChildren();
   if(rk)$("#rankbox").append(el("span",undefined,`${tierOf(elo.r)}, rating ${elo.r}`),el("small",undefined,`${elo.games} ranked ${elo.games===1?"game":"games"}. You are matched with the closest rating in the queue, and the search widens the longer you wait.`));
-  $("#ta").value=ta;$("#tb").value=tb;$("#shared").checked=shared;
-  $("#ta").disabled=$("#tb").disabled=$("#shared").disabled=$("#size").disabled=$("#all").disabled=$("#allr").disabled=dis;
+  $("#ta").value=ta;$("#tb").value=tb;$("#shared").checked=shared;$("#letters").checked=letters;
+  $("#letters").disabled=$("#ta").disabled=$("#tb").disabled=$("#shared").disabled=$("#size").disabled=$("#all").disabled=$("#allr").disabled=dis;
   $("#presets").replaceChildren(...PRESETS.map(([name,v])=>{
     const b=el("button");b.type="button";b.disabled=dis;b.append(name,el("i",undefined,String(v)));
     b.setAttribute("aria-pressed",wpms.slice(1,size()).every(w=>w===v));
@@ -110,8 +110,9 @@ function lobby(){
   }));
   $("#go").hidden=online&&!rk&&!(room&&room.host);
   $("#go").textContent=rk?(queue?"Cancel search":"Find match"):"Play";
+  $("#lettersbox").hidden=rk;
   const n=KF.cleanList($("#list").value).length;
-  $("#listnote").textContent=!n?"Using the built-in words.":n>=12?`Using your ${n} words.`:`${n} usable words. Add at least ${12-n} more.`;
+  $("#listnote").textContent=letters?"Letters only is on, so your word list is not used.":!n?"Using the built-in words.":n>=12?`Using your ${n} words.`:`${n} usable words. Add at least ${12-n} more.`;
 }
 function show(game,end){
   playing=game;$("#game").hidden=!game;$("#lobby").hidden=game||!!end;$("#end").hidden=!end;
@@ -145,7 +146,7 @@ function begin(){
     surface:i=>{const r=rectOf(i),k=i===me?0:1;return r.bottom-1.5-lv[k]*(r.height-3)},
     bump:(i,a)=>{const k=i===me?0:i===foeIdx()?1:-1;if(k>=0)ag[k]=Math.min(1.5,ag[k]+a)}
   });
-  $("#modeline").textContent=rankedOnline&&ranked?`Ranked, against ${ranked.name} (${ranked.opp})`:NAMES[mode]+(mode==="royale"?` · ${size()} players`:mode==="custom"?` · ${ta} v ${tb}`:"")+(online&&room?` · Room ${room.code}`:"");
+  $("#modeline").textContent=rankedOnline&&ranked?`Ranked, against ${ranked.name} (${ranked.opp})`:NAMES[mode]+(mode==="royale"?` · ${size()} players`:mode==="custom"?` · ${ta} v ${tb}`:"")+(letters&&!rankedOnline?" · Letters":"")+(online&&room?` · Room ${room.code}`:"");
   show(true);input.focus({preventScroll:true});
 }
 function startLocal(){
@@ -153,7 +154,7 @@ function startLocal(){
   const ghost=mode==="1v1"&&$("#ghost").checked&&saved;
   const roster=Array.from({length:size()},(_,i)=>({name:i?(ghost?"Ghost":"Bot "+(i+1)):"You",team:KF.teamOf(mode,i,code()),wpm:i&&!ghost?wpms[i]:0,ghost:i&&ghost?saved.events:null}));
   ranked=null;
-  local=KF.createGame(roster,$("#list").value,{sharedBank:shared});me=0;count=3;view=local.view(0);begin();sync();
+  local=KF.createGame(roster,$("#list").value,{sharedBank:shared,letters});me=0;count=3;view=local.view(0);begin();sync();
 }
 function rate(won){
   const exp=1/(1+Math.pow(10,(ranked.opp-elo.r)/400)),k=elo.games<10?48:28,before=elo.r;
@@ -161,6 +162,7 @@ function rate(won){
   return {d:elo.r-before,r:elo.r,tier:tierOf(elo.r),from:tierOf(before)};
 }
 function quit(){
+  if(replay){stopReplay();return}
   let lost="";
   if(ranked&&rankedOnline){const r=rate(false);lost=` Ranked loss: ${r.d} rating, now ${r.r}.`}
   if(online&&ws){send({t:"quit"});ws.onclose=null;ws.close();ws=null;room=null}
@@ -172,6 +174,9 @@ function finish(){
   const wpm=Math.round(p.chars/5/mins),acc=p.keys?Math.round(100*(1-p.errs/p.keys)):100;
   const title=won?(view.players.length===4&&mode==="2v2"?"Your team wins":"You win"):mode==="royale"&&p.place?`Out in place ${p.place}`:"You lose";
   juice.end(won);
+  lastMeta={at:Date.now(),mode:rankedOnline?"Ranked":NAMES[mode],won,time:view.time};
+  lastReplay=null;$("#watch").hidden=true;
+  if(local)keepReplay(local.replay());
   const rk=ranked?rate(won):null;
   gdata=view.hist&&view.hist.length>1?{hist:view.hist,n:view.players.length,teams:view.players.map(q=>q.team),me,foe:foeIdx()}:null;
   gmode="water";document.querySelector(".graph").hidden=!gdata;graph();
@@ -196,9 +201,101 @@ function finish(){
   $("#board").hidden=view.players.length<=2;
   const fresh=online&&!rankedOnline;
   $("#again").hidden=online&&(rankedOnline||!(room&&room.host));
-  if(rankedOnline){if(ws){ws.onclose=null;ws.close();ws=null}room=null;rankedOnline=false}
+  if(rankedOnline){
+    // stay connected a moment longer so the replay the host sends after the result can arrive
+    const w=ws;rankedOnline=false;
+    setTimeout(()=>{if(w&&ws===w&&!playing){w.onclose=null;w.close();ws=null;room=null}},2500);
+  }
   local=null;show(false,true);
 }
+
+/* ---------- replays ---------- */
+let replay=null,lastReplay=null,lastMeta=null,replays=load("kf-replays",[]);
+if(!Array.isArray(replays))replays=[];
+const when=t=>new Date(t).toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+function saveReplays(){
+  // storage is small, so the oldest replays are dropped until the rest fit
+  const list=replays.slice();
+  for(;;){
+    try{localStorage.setItem("kf-replays",JSON.stringify(list));return}catch{if(list.length<=1)return;list.pop()}
+  }
+}
+function keepReplay(data){
+  data.me=me;data.meta=lastMeta;lastReplay=data;
+  replays.unshift(data);replays=replays.slice(0,8);saveReplays();
+  $("#watch").hidden=false;
+}
+function validReplay(d){
+  const ok=n=>Number.isInteger(n);
+  return d&&d.v===1&&ok(d.seed)&&ok(d.steps)&&d.steps>=0&&d.steps<=60000&&ok(d.me)&&Array.isArray(d.roster)&&d.roster.length>=2&&d.roster.length<=16&&d.me>=0&&d.me<d.roster.length
+    &&d.roster.every(r=>r&&typeof r.name==="string"&&ok(r.team)&&typeof r.wpm==="number"&&(r.ghost==null||Array.isArray(r.ghost)))
+    &&typeof d.words==="string"&&d.opts&&typeof d.opts==="object"&&Array.isArray(d.events)&&d.events.length<=60000
+    &&d.events.every(e=>Array.isArray(e)&&ok(e[0])&&e[1]>=0&&e[1]<=3&&ok(e[1])&&ok(e[2])&&e[2]>=0&&e[2]<d.roster.length);
+}
+function listReplays(){
+  $("#rlist").replaceChildren(...(replays.length?replays.map((d,idx)=>{
+    const m=d.meta||{},li=el("li","rep"),b=(label,fn)=>{const x=el("button",undefined,label);x.type="button";x.onclick=fn;return x};
+    li.append(el("span","rn",`${m.mode||"Match"}${d.opts&&d.opts.letters?", letters":""}, ${m.won?"win":"loss"}`),el("span","rd",`${clockText(d.time)}${m.at?" · "+when(m.at):""}`),
+      b("Watch",()=>{$("#dlg-replays").close();watchReplay(d,"menu")}),b("Save file",()=>download(d)),
+      b("Delete",()=>{replays.splice(idx,1);saveReplays();listReplays()}));
+    return li;
+  }):[el("li","empty","No replays yet. Finish a match and it will show up here.")]));
+}
+function download(d){
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(d)],{type:"application/json"}));
+  a.download=`keyfall-replay-${(d.meta&&d.meta.at)||Date.now()}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+$("#rimport").onchange=async e=>{
+  const f=e.target.files[0];e.target.value="";if(!f)return;
+  try{
+    const d=JSON.parse(await f.text());
+    if(!validReplay(d))throw 0;
+    replays.unshift(d);replays=replays.slice(0,8);saveReplays();listReplays();$("#rnote").textContent="Replay added.";
+  }catch{$("#rnote").textContent="That file is not a Keyfall replay."}
+};
+function watchReplay(data,from){
+  if(playing)return;
+  replay={data,speed:1,paused:false,acc:0,from,done:false};
+  local=KF.replayOf(data);me=data.me;count=0;view=local.view(me);
+  begin();
+  input.blur();input.disabled=true;input.hidden=true;
+  $("#rbar").hidden=false;$("#mode").hidden=true;$("#quit").textContent="Exit replay";
+  $("#modeline").textContent="Replay, "+((data.meta&&data.meta.mode)||"match")+(data.opts&&data.opts.letters?", letters":"");
+  $("#rseek").max=data.steps;$("#rseek").value=0;$("#rp").textContent="Pause";$("#rs").textContent="1x";
+  sync();
+}
+function stopReplay(){
+  const from=replay.from;replay=null;local=null;view=null;
+  input.hidden=false;input.disabled=false;$("#rbar").hidden=true;$("#mode").hidden=false;$("#quit").textContent="Leave";
+  show(false,from==="end");
+}
+function seekReplay(n){
+  const r=replay;if(!r)return;
+  if(n<local.steps)local=KF.replayOf(r.data);
+  local.seek(n);local.fx.length=0;r.acc=0;r.done=false;
+  $("#rp").textContent=r.paused?"Play":"Pause";
+  input.value=local.players[me].typed;view=local.view(me);sync();
+}
+function stepReplay(dt){
+  const r=replay,total=r.data.steps;
+  if(!r.paused&&!local.over){
+    r.acc+=dt*r.speed;const n=Math.floor(r.acc/KF.STEP);
+    if(n>0){r.acc-=n*KF.STEP;local.seek(Math.min(total,local.steps+n))}
+  }
+  input.value=local.players[me].typed;
+  view=local.view(me);sync();juice.run(local.fx.splice(0));
+  $("#rseek").value=local.steps;$("#rt").textContent=clockText(local.time)+" / "+clockText(r.data.time);
+  if((local.over||local.steps>=total)&&!r.done){r.done=true;r.paused=true;$("#rp").textContent="Replay from start";juice.end(view.winner===view.players[me].team)}
+}
+$("#rp").onclick=()=>{
+  const r=replay;if(!r)return;
+  if(r.done){seekReplay(0);r.paused=false;$("#rp").textContent="Pause";return}
+  r.paused=!r.paused;$("#rp").textContent=r.paused?"Play":"Pause";
+};
+$("#rs").onclick=()=>{const r=replay;if(!r)return;const S=[.5,1,2,4];r.speed=S[(S.indexOf(r.speed)+1)%S.length];$("#rs").textContent=r.speed+"x"};
+$("#rseek").oninput=()=>seekReplay(+$("#rseek").value);
+$("#watch").onclick=()=>{if(lastReplay){$("#end").hidden=true;watchReplay(lastReplay,"end")}};
+$("#open-replays").onclick=()=>{$("#rnote").textContent="";listReplays();$("#dlg-replays").showModal()};
 
 /* ---------- results graph ---------- */
 function graph(){
@@ -264,7 +361,8 @@ function paint(dt){
 }
 function frame(now){
   const dt=Math.min((now-last)/1000||0,.25);last=now;
-  if(local&&playing){
+  if(local&&playing&&replay)stepReplay(dt);
+  else if(local&&playing){
     if(count>0)count-=dt;
     else{
       local.tick(dt);
@@ -280,6 +378,7 @@ function frame(now){
 
 /* ---------- typing ---------- */
 function pickTarget(j){
+  if(replay)return;
   if(local){local.target(me,j);view=local.view(me);sync()}else send({t:"target",j});
 }
 function wordRipple(kind){
@@ -301,12 +400,18 @@ input.addEventListener("input",()=>{
   }
   lastTyped=input.value;
 });
-const toggleBank=()=>{if(local){local.bank(me);view=local.view(me);sync()}else send({t:"bank"})};
+const toggleBank=()=>{if(replay)return;if(local){local.bank(me);view=local.view(me);sync()}else send({t:"bank"})};
 for(const b of [$("#mode"),$("#quit")])b.onpointerdown=e=>e.preventDefault();
 $("#mode").onclick=toggleBank;$("#quit").onclick=quit;
 $("#game").addEventListener("pointerdown",e=>{if(!e.target.closest("button"))setTimeout(()=>input.focus({preventScroll:true}))});
 addEventListener("keydown",e=>{
   Sfx.unlock();
+  if(replay){
+    if(e.key==="Escape")stopReplay();
+    else if(e.key===" "&&e.target.tagName!=="BUTTON"){e.preventDefault();$("#rp").click()}
+    else if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();seekReplay(Math.max(0,Math.min(replay.data.steps,local.steps+(e.key==="ArrowLeft"?-100:100))))}
+    return;
+  }
   if(playing&&view){
     if(e.key==="Escape")quit();
     else if(e.key==="Tab"&&!e.shiftKey){e.preventDefault();toggleBank()}
@@ -333,7 +438,8 @@ function connect(){
     const m=JSON.parse(e.data);
     if(m.t==="err")note(m.msg);
     else if(m.t==="lobby"){if(!room&&!rankedOnline)note("");room=m;
-      if(rankedOnline&&m.host&&!startSent&&m.slots.filter(Boolean).length>=2){startSent=true;send({t:"start",words:"",forfeit:true})}mode=m.mode;if(mode==="custom")[ta,tb]=KF.split(m.size);else $("#size").value=m.size;shared=!!m.shared;wpms=m.wpms;if(!playing)lobby()}
+      if(rankedOnline&&m.host&&!startSent&&m.slots.filter(Boolean).length>=2){startSent=true;send({t:"start",words:"",forfeit:true})}mode=m.mode;if(mode==="custom")[ta,tb]=KF.split(m.size);else $("#size").value=m.size;shared=!!m.shared;letters=!!m.letters;wpms=m.wpms;if(!playing)lobby()}
+    else if(m.t==="replay"){if(lastMeta&&!replay)keepReplay(m.data)}
     else if(m.t==="start"){me=m.me;view=null;count=3;begin()}
     else if(m.t==="state"&&playing){
       view=m.view;count=m.count;
@@ -374,6 +480,7 @@ $("#all").onchange=()=>{setAll(+$("#all").value);changed()};
 $("#ta").onchange=()=>{ta=Math.max(1,Math.min(8,+$("#ta").value|0||1));changed()};
 $("#tb").onchange=()=>{tb=Math.max(1,Math.min(8,+$("#tb").value|0||1));changed()};
 $("#shared").onchange=()=>{shared=$("#shared").checked;changed()};
+$("#letters").onchange=()=>{letters=$("#letters").checked;changed()};
 $("#ghost").onchange=lobby;
 $("#list").oninput=()=>{store.set("kf-words",$("#list").value);lobby()};
 $("#go").onclick=()=>{if(mode==="ranked")findMatch();else if(online)send({t:"start",words:$("#list").value});else startLocal()};

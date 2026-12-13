@@ -42,6 +42,7 @@
     <nav class="links" aria-label="More">
       <button type="button" class="link" id="open-rules">Rules</button>
       <button type="button" class="link" id="open-words">Words</button>
+      <button type="button" class="link" id="open-replays">Replays</button>
       <button type="button" class="link" id="open-settings">Settings</button>
     </nav>
   </section>
@@ -65,6 +66,7 @@
         <label class="stepper">Their team<input type="number" id="tb" min="1" max="8" value="3"></label>
       </div>
       <label id="sharebox" class="check"><input type="checkbox" id="shared"> Share one bank with teammates</label>
+      <label id="lettersbox" class="check"><input type="checkbox" id="letters"> Letters only: one key for most moves, two for a big attack</label>
       <p id="rankbox" class="rankbox"></p>
       <div class="speed">
         <label for="allr">Bot speed</label>
@@ -94,6 +96,12 @@
       <section class="deck">
         <div id="word" class="choices" aria-live="off"></div>
         <input id="in" class="typebox" aria-label="Type one of the words" placeholder="Type a word" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+        <div id="rbar" class="rbar" hidden>
+          <button type="button" id="rp" class="pill">Pause</button>
+          <button type="button" id="rs" class="pill" aria-label="Playback speed">1x</button>
+          <input type="range" id="rseek" min="0" max="1" value="0" step="1" aria-label="Position in the replay">
+          <span id="rt" class="rt">0:00</span>
+        </div>
       </section>
       <div id="minis" class="minis" aria-label="Other players"></div>
     </div>
@@ -119,7 +127,7 @@
       <svg id="graph" viewBox="0 0 440 170" role="img" aria-label="How the match went over time"></svg>
     </section>
     <ol id="board" class="board" aria-label="Results"></ol>
-    <div class="cta"><button id="again" class="primary">Play again</button><button id="tomenu" class="solid">Back to menu</button></div>
+    <div class="cta"><button id="again" class="primary">Play again</button><button id="watch" class="solid" hidden>Watch replay</button><button id="tomenu" class="solid">Back to menu</button></div>
   </div>
 </main>
 </div>
@@ -151,6 +159,15 @@
   </form>
 </dialog>
 
+<dialog id="dlg-replays" class="sheet" aria-labelledby="rep-h">
+  <form method="dialog">
+    <h2 id="rep-h">Replays</h2>
+    <p>Your last matches are kept in this browser. A replay plays the match back exactly as it happened, and you can pause, slow it down or drag to any point.</p>
+    <ul id="rlist" class="rlist"></ul>
+    <p id="rnote" class="note"></p>
+    <div class="row-btns"><label class="solid filebtn">Import a replay<input type="file" id="rimport" accept=".json,application/json" hidden></label><button class="solid">Done</button></div>
+  </form>
+</dialog>
 <dialog id="dlg-words" class="sheet" aria-labelledby="words-h">
   <form method="dialog">
     <h2 id="words-h">Words</h2>

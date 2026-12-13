@@ -35,7 +35,7 @@
 /* tank */
 .tankbox{display:flex;gap:8px;align-items:stretch}
 #foe .tankbox{flex-direction:row-reverse}
-.well{position:relative;flex:1;min-width:0;height:var(--th);border-radius:6px;border:1px solid rgba(var(--c),.55);overflow:hidden;background:rgba(210,245,255,.04)}
+.well{--rh:calc((var(--th) - 3px)/12);position:relative;flex:1;min-width:0;height:var(--th);border-radius:6px;border:1px solid rgba(var(--c),.55);overflow:hidden;background:rgba(210,245,255,.04)}
 #you .well{--c:var(--lagoon-rgb)}#foe .well{--c:var(--coral-rgb)}
 .well.danger{border-color:var(--coral);border-width:2px;animation:danger .8s steps(2) infinite}
 @keyframes danger{50%{border-color:rgba(var(--coral-rgb),.35)}}
@@ -181,3 +181,17 @@ body.nogl .fillcss,body.nogl .incss{display:block}
   .well.danger,.row.bomb,.watch.alert,.clock.sd,.gauge i.hot,.chip[data-k=bank].hot,.mini .aim{display:none;flex:none;width:8px;height:8px;background:var(--coral);animation:hot .5s steps(2) infinite}
 }
 @media (max-width:520px){.brand{display:none}.hud{grid-template-columns:auto 1fr}.hud-r{gap:6px}}
+
+/* where last stand starts: the top of the eighth row */
+.lastmark{position:absolute;left:0;right:0;bottom:calc(8*var(--rh));height:0;border-top:1px dashed rgba(var(--sun-rgb),.75);z-index:3;pointer-events:none}
+.lastmark span{position:absolute;right:6px;bottom:3px;padding:0 5px;border-radius:2px;font:600 11px/16px var(--ui);color:var(--sun);background:rgba(3,14,24,.7)}
+.lastmark.on{border-top:2px solid var(--sun)}
+.lastmark.on span{color:#04211c;background:var(--sun)}
+
+/* replay controls replace the typing box */
+.rbar{display:flex;align-items:center;gap:12px;width:100%;height:64px;padding:0 14px;border-radius:4px;background:rgba(3,14,24,.85);border:1px solid rgba(200,240,255,.4)}
+.rbar[hidden]{display:none}
+.rbar .pill{flex:none;min-width:64px}
+.rbar input[type=range]{flex:1;min-width:0}
+.rbar .rt{flex:none;font:500 14px var(--mono);color:var(--mist);min-width:9ch;text-align:right}
+#in[hidden]{display:none}

@@ -6,7 +6,7 @@ window.KFNet=function(config){
   const sock={readyState:1,onopen:null,onmessage:null,onclose:null,reason:""};
   const id=Math.random().toString(36).slice(2,10);
   let client=null,chan=null,hosting=null,me=null,hostId=null,slot=-1,closed=false,live=false,name="";
-  const clients=new Map();
+  const clients=new Map(),parts={};
   const deliver=m=>{const data=JSON.stringify(m);queueMicrotask(()=>{if(!closed&&sock.onmessage)sock.onmessage({data})})};
   const fail=text=>{if(closed)return;sock.reason=text;sock.close()};
   const emit=(event,payload)=>chan?chan.send({type:"broadcast",event,payload}):Promise.resolve();
@@ -34,6 +34,12 @@ window.KFNet=function(config){
   }
   function remote(cid){
     return {slot:-1,name:"",send(m){
+      if(m.t==="replay"){
+        // a whole match is too big for one broadcast, so it goes out in pieces
+        const text=JSON.stringify(m),n=Math.ceil(text.length/30000),key=Math.random().toString(36).slice(2,8);
+        for(let i=0;i<n;i++)emit("down",{to:cid,m:{t:"part",key,i,n,s:text.slice(i*30000,(i+1)*30000)}});
+        return;
+      }
       if(m.t!=="state"){flush();emit("down",{to:cid,m});return}
       const old=waiting.get(cid);
       waiting.set(cid,{m,fx:(old?old.fx:[]).concat(m.view.fx)});
@@ -55,6 +61,11 @@ window.KFNet=function(config){
   function onDown({to,m}){
     if(hosting||(to&&to!==id))return;
     if(m.t==="closed")return fail("The host left the room.");
+    if(m.t==="part"){
+      const got=parts[m.key]||(parts[m.key]=[]);got[m.i]=m.s;
+      if(got.filter(Boolean).length===m.n){delete parts[m.key];deliver(JSON.parse(got.join("")))}
+      return;
+    }
     if(m.t==="lobby")slot=m.you;
     else if(m.t==="start")slot=m.me;
     else if(m.t==="state"){
