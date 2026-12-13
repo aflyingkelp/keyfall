@@ -45,3 +45,10 @@ Settings (water quality, effects, sound, calm mode) are in the menu. The water f
 - **Letters only** (a checkbox in the match setup, works in every mode): digging and shield and small moves are a single key, a big attack is two keys, and the commands (fire, wall, fog, mirror, bomb, swap) stay as words. Stealing a big word is off in this mode.
 - **Last stand** is marked on each tank with a dashed line at the eighth row. The line turns solid while that tank is at or above it.
 - **Replays** are saved in your browser (the last 8) and can be exported and imported as files. A match is stored as its random seed plus what each person pressed, and the engine always runs in fixed 50 ms steps, so a replay plays out identically and can be paused, slowed, sped up and scrubbed. Online, the host sends the finished replay to everyone in the room. If `words.js` changes, older replays can drift.
+
+## Boss, modifiers, daily challenge and replay links
+
+- **Boss** (1 to 4 on your side against one huge bot, online too): the boss soaks up about half of what is thrown at it, scaled down further the more people are on your side, and hits 1.5x as hard. Its speed is the last slider. Someone online can sit in the boss slot and play it.
+- **Modifiers** (any mode, synced online): Rising tide adds a row for everyone every 12 s, Blackout fogs everyone for 3 s every 20 s, Leaky banks drain banks older than 5 s.
+- **Daily** (solo): the seed, bot speed, letters mode and modifiers come from the UTC date, so everyone gets the same start. Scores go to the `daily_scores` table in the Supabase project (the public key can only insert and read, and only for today's date). Scores are client-reported, so the board is an honor system.
+- **Replay links**: "Copy replay link" packs a replay into the URL hash (gzip + base64), so anyone can open the link and watch without installing anything. Very long matches fall back to a saved file.

@@ -62,11 +62,21 @@
       <label id="sizebox" class="stepper">Players<input type="number" id="size" min="3" max="16" value="8"></label>
       <div id="teambox" class="teams">
         <label class="stepper">Your team<input type="number" id="ta" min="1" max="8" value="3"></label>
-        <span class="vs">vs</span>
-        <label class="stepper">Their team<input type="number" id="tb" min="1" max="8" value="3"></label>
+        <span class="vs" id="vs">vs</span>
+        <label class="stepper" id="tbl">Their team<input type="number" id="tb" min="1" max="8" value="3"></label>
       </div>
       <label id="sharebox" class="check"><input type="checkbox" id="shared"> Share one bank with teammates</label>
       <label id="lettersbox" class="check"><input type="checkbox" id="letters"> Letters only: one key for most moves, two for a big attack</label>
+      <fieldset id="modsbox" class="mods"><legend>Modifiers</legend>
+        <label class="check"><input type="checkbox" id="m-rise"> Rising tide: everyone gets a new row every 12 seconds</label>
+        <label class="check"><input type="checkbox" id="m-dark"> Blackout: a 3 second fog on everyone every 20 seconds</label>
+        <label class="check"><input type="checkbox" id="m-decay"> Leaky banks: a bank older than 5 seconds loses lines</label>
+      </fieldset>
+      <div id="dailybox" class="dailybox" hidden>
+        <p id="dailyrules"></p>
+        <label>Name<input type="text" id="dnick" maxlength="14" placeholder="Player" autocomplete="off"></label>
+        <button type="button" id="dboard" class="solid">Today's leaderboard</button>
+      </div>
       <p id="rankbox" class="rankbox"></p>
       <div class="speed">
         <label for="allr">Bot speed</label>
@@ -127,7 +137,7 @@
       <svg id="graph" viewBox="0 0 440 170" role="img" aria-label="How the match went over time"></svg>
     </section>
     <ol id="board" class="board" aria-label="Results"></ol>
-    <div class="cta"><button id="again" class="primary">Play again</button><button id="watch" class="solid" hidden>Watch replay</button><button id="tomenu" class="solid">Back to menu</button></div>
+    <div class="cta"><button id="again" class="primary">Play again</button><button id="watch" class="solid" hidden>Watch replay</button><button id="share" class="solid" hidden>Copy replay link</button><button id="tomenu" class="solid">Back to menu</button></div>
   </div>
 </main>
 </div>
@@ -159,6 +169,15 @@
   </form>
 </dialog>
 
+<dialog id="dlg-daily" class="sheet" aria-labelledby="daily-h">
+  <form method="dialog">
+    <h2 id="daily-h">Daily challenge</h2>
+    <p id="dlg-dailyrules"></p>
+    <ol id="dlist" class="board"></ol>
+    <p id="dnote" class="note"></p>
+    <button class="solid">Done</button>
+  </form>
+</dialog>
 <dialog id="dlg-replays" class="sheet" aria-labelledby="rep-h">
   <form method="dialog">
     <h2 id="rep-h">Replays</h2>

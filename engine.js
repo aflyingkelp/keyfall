@@ -57,7 +57,9 @@ function createGame(roster,customText,opts){
   const L=!!opts.letters;
   const pools=makePools(L?"":customText);
   const pick=()=>L?sample(DIG):sample(pools.all);
-  const roster0=roster.map(r=>({name:r.name,team:r.team,wpm:r.wpm||0,ghost:r.ghost||null}));
+  const roster0=roster.map(r=>({name:r.name,team:r.team,wpm:r.wpm||0,ghost:r.ghost||null,boss:!!r.boss}));
+  // match modifiers: rise = a new row for everyone every 12s, dark = a blackout every 20s, decay = old banks leak
+  const M=Object.assign({rise:false,dark:false,decay:false},opts.mods);
   const rec=[];
   function deal(hot=0){
     if(L){
@@ -72,7 +74,7 @@ function createGame(roster,customText,opts){
     };
     return {shield:take(pools.shield),small:take(pools.small),big:take(pools.big,w=>w.length>=Math.min(14,8+hot*2))};
   }
-  const players=roster.map((r,i)=>({i,name:r.name,team:r.team,wpm:r.wpm||0,ghost:r.ghost||null,bot:!!(r.wpm||r.ghost),
+  const players=roster.map((r,i)=>({i,name:r.name,team:r.team,wpm:r.wpm||0,ghost:r.ghost||null,bot:!!(r.wpm||r.ghost),boss:!!r.boss,
     stack:[],pending:[],hand:deal(),typed:"",live:false,dirty:false,resets:0,target:-1,msg:"",
     charge:0,bank:0,age:0,banking:false,armor:0,combo:0,best:0,b2b:0,hot:0,sent:0,chars:0,keys:0,errs:0,
     wall:0,cool:0,mir:0,mirCool:0,bomb:null,bombCool:0,fog:0,fogCool:0,swapped:false,boost:0,mult:1,
@@ -124,6 +126,8 @@ function createGame(roster,customText,opts){
     if(o.mir>0){o.mir=0;bounce(o,p,lines,banked)}
     else if(o.wall>0){o.wall=0;reward(o,banked)}
     else{
+      // a boss soaks up most of what is thrown at it, and more of it the more people are on the other side
+      if(o.boss){const n=players.filter(x=>!x.boss).length;o.take=(o.take||0)+lines*.5/Math.sqrt(n);lines=Math.floor(o.take);o.take-=lines}
       const soak=Math.min(o.armor,lines);o.armor-=soak;lines-=soak;if(soak)fx("soak",o.i,o.i,soak);
       if(lines)o.pending.push({n:lines,t:DELAY,banked,from:p.i});
     }
@@ -189,6 +193,7 @@ function createGame(roster,customText,opts){
       if(kind==="big"){if(p.b2b){power+=1;tags.push("B2B x"+p.b2b)}p.b2b++}
     }else{p.b2b=0;power*=.5}
     power*=1+Math.max(0,g.time-60)/90;
+    if(p.boss)power*=1.5;
     if(p.stack.length>=LAST){power*=1.5;tags.push("LAST STAND")}
     if(p.boost){power*=p.mult;p.boost--;tags.push("x"+p.mult)}
     if(p.banking){
@@ -312,12 +317,15 @@ function createGame(roster,customText,opts){
   function step(dt){
     if(g.over)return;
     g.time+=dt;
+    const before=g.time-dt;
+    if(M.rise&&g.time>=12&&Math.floor(g.time/12)>Math.floor(before/12))for(const p of players)if(!p.dead){p.stack.push(pick());fx("land",p.i,p.i,1)}
+    if(M.dark&&g.time>=20&&Math.floor(g.time/20)>Math.floor(before/20))for(const p of players)if(!p.dead){p.fog=Math.max(p.fog,3);say(p,"BLACKOUT")}
     const seen=new Set();
     if((histT+=dt)>=1){histT-=1;g.hist.push(players.map(p=>[p.stack.length,p.sent,p.chars,p.pending.reduce((a,x)=>a+x.n,0)]))}
     for(const p of players){
       if(p.dead)continue;
       for(const k of ["wall","cool","mir","mirCool","bombCool","fog","fogCool"])p[k]=Math.max(0,p[k]-dt);
-      if(p.bank&&!(opts.sharedBank&&seen.has(p.team))){p.age+=dt;seen.add(p.team)}
+      if(p.bank&&!(opts.sharedBank&&seen.has(p.team))){p.age+=dt;seen.add(p.team);if(M.decay&&p.age>5)p.bank=Math.max(0,p.bank-dt*.4)}
       if(p.bomb&&(p.bomb.fuse-=dt)<=0){p.bomb=null;for(let i=0;i<3;i++)p.stack.push(pick());fx("boom",p.i,p.i,3);say(p,"BOOM +3")}
       for(const x of p.pending)x.t-=dt;
       while(p.pending.length&&p.pending[0].t<=0){const n=p.pending.shift().n;for(let k=n;k>0;k--)p.stack.push(pick());fx("land",p.i,p.i,n)}
@@ -333,11 +341,11 @@ function createGame(roster,customText,opts){
     leave(i){rec.push([g.steps,3,i]);const p=players[i];if(p&&opts.forfeit&&!p.dead){p.place=players.filter(o=>!o.dead).length;p.dead=true;p.typed="";p.live=false;p.pending=[];knockOut();return}
       if(p){p.bot=true;p.wpm=p.wpm||40;p.typed="";p.live=false;p.name+=" (bot)"}},
     // everything needed to play this match again: the seed, the roster and what people pressed
-    replay:()=>({v:1,seed,roster:roster0,words:customText||"",opts:{sharedBank:!!opts.sharedBank,letters:L,forfeit:!!opts.forfeit},events:rec,steps:g.steps,time:g.time,winner:g.winner}),
+    replay:()=>({v:1,seed,roster:roster0,words:customText||"",opts:{sharedBank:!!opts.sharedBank,letters:L,forfeit:!!opts.forfeit,mods:M},events:rec,steps:g.steps,time:g.time,winner:g.winner}),
     // what one person is allowed to see
     view(me){
       return {time:g.time,over:g.over,winner:g.winner,fx:g.fx,hist:g.over?g.hist:undefined,players:players.map(p=>{
-        const o={i:p.i,name:p.name,team:p.team,watch:watchOf(p),stack:p.stack,bomb:p.bomb,pending:p.pending,dead:p.dead,place:p.place,target:p.target,
+        const o={i:p.i,name:p.name,team:p.team,boss:p.boss,watch:watchOf(p),stack:p.stack,bomb:p.bomb,pending:p.pending,dead:p.dead,place:p.place,target:p.target,
           msg:p.msg,bank:p.bank,age:p.age,banking:p.banking,armor:p.armor,hot:p.hot,cool:p.cool,mirCool:p.mirCool,bombCool:p.bombCool,fog:p.fog,fogCool:p.fogCool,
           swapped:p.swapped,boost:p.boost,mult:p.mult,chars:p.chars,combo:p.combo,wall:p.wall,mir:p.mir,msgn:p.msgn|0};
         if(p.i===me)Object.assign(o,{hand:p.hand,typed:p.typed,resets:p.resets,keys:p.keys,errs:p.errs,sent:p.sent,best:p.best});
@@ -350,8 +358,9 @@ function createGame(roster,customText,opts){
 // roster slots for a mode; people and bots are filled in by whoever calls this
 // custom "A v B" is stored as one number: A*100+B, each side 1 to 8
 const split=s=>[Math.max(1,Math.min(8,(s/100)|0||3)),Math.max(1,Math.min(8,(s|0)%100||3))];
-function teamOf(mode,i,size){return mode==="custom"?(i<split(size)[0]?0:1):mode==="2v2"?(i<2?0:1):i}
-function sizeOf(mode,size){return mode==="custom"?split(size).reduce((a,b)=>a+b):mode==="1v1"||mode==="ranked"?2:mode==="2v2"?4:Math.max(3,Math.min(16,size|0||8))}
+const bossN=n=>Math.max(1,Math.min(4,n|0||1));
+function teamOf(mode,i,size){return mode==="boss"?(i<bossN(size)?0:1):mode==="custom"?(i<split(size)[0]?0:1):mode==="2v2"?(i<2?0:1):i}
+function sizeOf(mode,size){return mode==="boss"?bossN(size)+1:mode==="custom"?split(size).reduce((a,b)=>a+b):mode==="1v1"||mode==="ranked"||mode==="daily"?2:mode==="2v2"?4:Math.max(3,Math.min(16,size|0||8))}
 
 const COOLS={wall:COOL,mirror:12,bomb:15,fog:10};
 function replayOf(data){

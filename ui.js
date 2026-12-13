@@ -6,7 +6,7 @@ const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k
 const load=(k,d)=>{try{const v=JSON.parse(store.get(k));return v==null?d:v}catch{return d}};
 const TEAL=[77,242,196],CORAL=[255,106,128],SUN=[255,200,107],TIDE=[108,196,255],VIOLET=[187,156,255];
 const KIND_COLOR={shield:TIDE,small:TEAL,big:SUN,dig:CORAL,steal:VIOLET};
-const MODES=[["1v1","1v1","Head to head","g-1v1"],["2v2","2v2","Two against two","g-2v2"],["royale","Battle royale","3 to 16 players, one survives","g-royale"],["custom","Custom","Pick both team sizes","g-2v2"],["ranked","Ranked","Queue against real players","g-1v1"]];
+const MODES=[["1v1","1v1","Head to head","g-1v1"],["2v2","2v2","Two against two","g-2v2"],["royale","Battle royale","3 to 16 players, one survives","g-royale"],["custom","Custom","Pick both team sizes","g-2v2"],["boss","Boss","Your team against one huge bot","g-royale"],["daily","Daily","The same match for everyone today","g-1v1"],["ranked","Ranked","Queue against real players","g-1v1"]];
 const TIERS=[["Shell",0],["Reef",900],["Tide",1100],["Current",1300],["Abyss",1550],["Leviathan",1800]];
 const tierOf=r=>TIERS.filter(t=>r>=t[1]).pop()[0];
 const PRESETS=[["Easy",25],["Normal",45],["Hard",70],["Expert",100],["Insane",160]];
@@ -40,22 +40,22 @@ window.addEventListener("resize",()=>{Sea.resize();FX.resize()});
 
 /* ---------- state ---------- */
 let mode="1v1",wpms=Array(16).fill(45),local=null,view=null,me=0,count=0,playing=false,ws=null,room=null,online=false,resets=0,minis=[];
-let ta=3,tb=3,shared=false,letters=false,ranked=null,queue=null,rankedOnline=false,startSent=false,gmode="water",gdata=null,elo=Object.assign({r:800,games:0},load("kf-elo",{}));
+let ta=3,tb=3,shared=false,letters=false,mods={rise:false,dark:false,decay:false},daily=null,ranked=null,queue=null,rankedOnline=false,startSent=false,gmode="water",gdata=null,elo=Object.assign({r:800,games:0},load("kf-elo",{}));
 let saved=load("kf-ghost",null),ys=null,fs=null,juice=null,lv=[0,0],ag=[0,0];
 let beat=0,tickAt=-1,shownCount=-1,lastTyped="",last=performance.now();
-{const s=load("kf-setup",null);if(s&&NAMES[s.mode]&&Array.isArray(s.wpms)){mode=s.mode;wpms=Array.from({length:16},(_,i)=>+s.wpms[i]||45);$("#size").value=s.size;$("#all").value=s.all;ta=s.ta||3;tb=s.tb||3;shared=!!s.shared;letters=!!s.letters}}
+{const s=load("kf-setup",null);if(s&&NAMES[s.mode]&&Array.isArray(s.wpms)){mode=s.mode;wpms=Array.from({length:16},(_,i)=>+s.wpms[i]||45);$("#size").value=s.size;$("#all").value=s.all;ta=s.ta||3;tb=s.tb||3;shared=!!s.shared;letters=!!s.letters;Object.assign(mods,s.mods)}}
 $("#allr").value=$("#all").value;fill($("#allr"));
 $("#nick").value=store.get("kf-nick")||"";$("#list").value=store.get("kf-words")||"";
 
-const code=()=>mode==="custom"?ta*100+tb:+$("#size").value;
+const code=()=>mode==="custom"?ta*100+tb:mode==="boss"?ta:+$("#size").value;
 const size=()=>KF.sizeOf(mode,code());
 const send=m=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify(m))};
 const isHost=()=>!online||(room&&room.host);
 const clampWpm=v=>Math.max(10,Math.min(250,v|0||45));
 const note=s=>{$("#notice").textContent=s||""};
 function changed(){
-  store.set("kf-setup",JSON.stringify({mode,wpms,size:$("#size").value,all:$("#all").value,ta,tb,shared,letters}));
-  if(online&&room&&room.host)send({t:"set",mode,size:code(),wpms,shared,letters});
+  store.set("kf-setup",JSON.stringify({mode,wpms,size:$("#size").value,all:$("#all").value,ta,tb,shared,letters,mods}));
+  if(online&&room&&room.host)send({t:"set",mode,size:code(),wpms,shared,letters,mods});
   lobby();
 }
 
@@ -65,20 +65,24 @@ function lobby(){
   $("#where").hidden=!window.KF_SERVER&&!window.KF_SUPABASE_CONFIG;
   $("#solo").setAttribute("aria-pressed",!online);$("#online").setAttribute("aria-pressed",online);
   const queueOk=!!window.KF_SUPABASE_CONFIG&&!window.KF_SERVER;
-  if(mode==="ranked"&&!(online&&queueOk))mode="1v1";
+  if(mode==="ranked"&&!(online&&queueOk)||mode==="daily"&&online)mode="1v1";
   $("#join").hidden=!online||!!room;
   $("#room").textContent=inRoom?`Room ${room.code}. Friends join with this code.${host?"":" Waiting for the host to start."}`:"";
-  $("#modes").replaceChildren(...MODES.filter(m=>m[0]!=="ranked"||(online&&queueOk)).map(([k,name,desc,glyph])=>{
+  $("#modes").replaceChildren(...MODES.filter(m=>(m[0]!=="ranked"||(online&&queueOk))&&(m[0]!=="daily"||!online)).map(([k,name,desc,glyph])=>{
     const b=el("button","mode");b.type="button";b.disabled=dis;b.setAttribute("aria-pressed",mode===k);
     b.append(Board.sym(glyph,"glyph"),el("b",undefined,name),el("span",undefined,desc));
     b.onclick=()=>{mode=k;changed()};return b;
   }));
   const rk=mode==="ranked";
   $("#code").parentElement.hidden=$("#joinbtn").hidden=rk;
-  const teamy=mode==="2v2"||mode==="custom";
-  $("#sizebox").hidden=mode!=="royale";$("#teambox").hidden=mode!=="custom";
-  $("#sharebox").hidden=!(mode==="2v2"||mode==="custom"&&(ta>1||tb>1));
-  document.querySelector(".speed").hidden=$("#presets").hidden=rk;
+  const teamy=mode==="2v2"||mode==="custom"||mode==="boss",dl=mode==="daily";
+  $("#sizebox").hidden=mode!=="royale";$("#teambox").hidden=mode!=="custom"&&mode!=="boss";
+  $("#vs").hidden=$("#tbl").hidden=mode==="boss";
+  $("#sharebox").hidden=!(mode==="2v2"||mode==="custom"&&(ta>1||tb>1)||mode==="boss"&&ta>1);
+  $("#dailybox").hidden=!dl;$("#modsbox").hidden=rk||dl;
+  if(dl){const d=dailyInfo();$("#dailyrules").textContent=d.text;$("#dnick").value=store.get("kf-nick")||$("#dnick").value}
+  for(const k of ["rise","dark","decay"]){$("#m-"+k).checked=mods[k];$("#m-"+k).disabled=dis}
+  document.querySelector(".speed").hidden=$("#presets").hidden=rk||dl;
   $("#rankbox").replaceChildren();
   if(rk)$("#rankbox").append(el("span",undefined,`${tierOf(elo.r)}, rating ${elo.r}`),el("small",undefined,`${elo.games} ranked ${elo.games===1?"game":"games"}. You are matched with the closest rating in the queue, and the search widens the longer you wait.`));
   $("#ta").value=ta;$("#tb").value=tb;$("#shared").checked=shared;$("#letters").checked=letters;
@@ -90,7 +94,7 @@ function lobby(){
   }));
   $("#ghostbox").hidden=online||mode!=="1v1"||!saved;
   const ghost=!$("#ghostbox").hidden&&$("#ghost").checked;
-  $("#slots").replaceChildren(...Array.from({length:rk?0:size()},(_,i)=>{
+  $("#slots").replaceChildren(...Array.from({length:rk||dl?0:size()},(_,i)=>{
     const row=el("div","slot"),dot=el("i","dot");
     const person=inRoom?room.slots[i]:null,mine=inRoom?i===room.you:!online&&i===0;
     dot.style.setProperty("--c",teamy?TEAMC[KF.teamOf(mode,i,code())]:mine?"var(--lagoon)":"var(--mist)");
@@ -101,16 +105,16 @@ function lobby(){
       return row;
     }
     const rg=el("input"),out=el("output",undefined,wpms[i]+" wpm");
-    rg.type="range";rg.min=10;rg.max=250;rg.step=5;rg.value=wpms[i];rg.disabled=dis;rg.setAttribute("aria-label",`Bot ${i+1} words per minute`);fill(rg);
+    rg.type="range";rg.min=10;rg.max=250;rg.step=5;rg.value=wpms[i];rg.disabled=dis;rg.setAttribute("aria-label",`${mode==="boss"&&i===size()-1?"Boss":"Bot "+(i+1)} words per minute`);fill(rg);
     rg.oninput=()=>{wpms[i]=clampWpm(+rg.value);out.textContent=wpms[i]+" wpm";fill(rg)};
     rg.onchange=changed;
-    row.append(el("span","nm","Bot "+(i+1)),rg,out);
+    row.append(el("span","nm",mode==="boss"&&i===size()-1?"Boss":"Bot "+(i+1)),rg,out);
     if(inRoom){const b=el("button","sit","Sit");b.type="button";b.onclick=()=>send({t:"sit",slot:i});row.append(b)}
     return row;
   }));
   $("#go").hidden=online&&!rk&&!(room&&room.host);
   $("#go").textContent=rk?(queue?"Cancel search":"Find match"):"Play";
-  $("#lettersbox").hidden=rk;
+  $("#lettersbox").hidden=rk||dl;
   const n=KF.cleanList($("#list").value).length;
   $("#listnote").textContent=letters?"Letters only is on, so your word list is not used.":!n?"Using the built-in words.":n>=12?`Using your ${n} words.`:`${n} usable words. Add at least ${12-n} more.`;
 }
@@ -146,15 +150,15 @@ function begin(){
     surface:i=>{const r=rectOf(i),k=i===me?0:1;return r.bottom-1.5-lv[k]*(r.height-3)},
     bump:(i,a)=>{const k=i===me?0:i===foeIdx()?1:-1;if(k>=0)ag[k]=Math.min(1.5,ag[k]+a)}
   });
-  $("#modeline").textContent=rankedOnline&&ranked?`Ranked, against ${ranked.name} (${ranked.opp})`:NAMES[mode]+(mode==="royale"?` · ${size()} players`:mode==="custom"?` · ${ta} v ${tb}`:"")+(letters&&!rankedOnline?" · Letters":"")+(online&&room?` · Room ${room.code}`:"");
+  $("#modeline").textContent=daily?`Daily challenge, ${daily.label}`:rankedOnline&&ranked?`Ranked, against ${ranked.name} (${ranked.opp})`:NAMES[mode]+(mode==="royale"?` · ${size()} players`:mode==="custom"?` · ${ta} v ${tb}`:"")+(mode==="boss"?` · ${ta} vs the boss`:"")+(letters&&!rankedOnline?" · Letters":"")+(online&&room?` · Room ${room.code}`:"");
   show(true);input.focus({preventScroll:true});
 }
 function startLocal(){
   if(playing)return;
-  const ghost=mode==="1v1"&&$("#ghost").checked&&saved;
-  const roster=Array.from({length:size()},(_,i)=>({name:i?(ghost?"Ghost":"Bot "+(i+1)):"You",team:KF.teamOf(mode,i,code()),wpm:i&&!ghost?wpms[i]:0,ghost:i&&ghost?saved.events:null}));
-  ranked=null;
-  local=KF.createGame(roster,$("#list").value,{sharedBank:shared,letters});me=0;count=3;view=local.view(0);begin();sync();
+  const ghost=mode==="1v1"&&$("#ghost").checked&&saved,info=mode==="daily"?dailyInfo():null,last=size()-1;
+  const roster=Array.from({length:size()},(_,i)=>({name:i?(ghost?"Ghost":mode==="boss"&&i===last?"Boss":"Bot "+(i+1)):"You",team:KF.teamOf(mode,i,code()),wpm:i&&!ghost?(info?info.wpm:wpms[i]):0,ghost:i&&ghost?saved.events:null,boss:mode==="boss"&&i===last}));
+  ranked=null;daily=info;
+  local=KF.createGame(roster,info?"":$("#list").value,info?{seed:info.seed,mods:info.mods,letters:info.letters}:{sharedBank:shared,letters,mods});me=0;count=3;view=local.view(0);begin();sync();
 }
 function rate(won){
   const exp=1/(1+Math.pow(10,(ranked.opp-elo.r)/400)),k=elo.games<10?48:28,before=elo.r;
@@ -172,10 +176,11 @@ const clockText=t=>Math.floor(t/60)+":"+String(Math.floor(t%60)).padStart(2,"0")
 function finish(){
   const p=view.players[me],mins=Math.max(view.time,1)/60,won=view.winner===p.team;
   const wpm=Math.round(p.chars/5/mins),acc=p.keys?Math.round(100*(1-p.errs/p.keys)):100;
-  const title=won?(view.players.length===4&&mode==="2v2"?"Your team wins":"You win"):mode==="royale"&&p.place?`Out in place ${p.place}`:"You lose";
+  const title=won?(mode==="boss"?"Boss defeated":view.players.length===4&&mode==="2v2"?"Your team wins":"You win"):mode==="boss"?"The boss wins":mode==="royale"&&p.place?`Out in place ${p.place}`:"You lose";
   juice.end(won);
   lastMeta={at:Date.now(),mode:rankedOnline?"Ranked":NAMES[mode],won,time:view.time};
-  lastReplay=null;$("#watch").hidden=true;
+  const dinfo=daily;daily=null;
+  lastReplay=null;$("#watch").hidden=true;$("#share").hidden=true;
   if(local)keepReplay(local.replay());
   const rk=ranked?rate(won):null;
   gdata=view.hist&&view.hist.length>1?{hist:view.hist,n:view.players.length,teams:view.players.map(q=>q.team),me,foe:foeIdx()}:null;
@@ -187,7 +192,7 @@ function finish(){
     if(log.some(e=>e.word)&&(!saved||score>saved.score)){saved={score,events:log};store.set("kf-ghost",JSON.stringify(saved))}
   }
   const t=$("#title");t.textContent=title;t.className="end-title "+(won?"win":"lose");
-  $("#end-mode").textContent=(rankedOnline?"Ranked":NAMES[mode])+" · "+clockText(view.time);
+  $("#end-mode").textContent=(rankedOnline?"Ranked":dinfo?"Daily, "+dinfo.label:NAMES[mode])+" · "+clockText(view.time);
   $("#sub").textContent=`${wpm} wpm, ${acc}% accuracy, ${p.sent} lines sent, best combo ${p.best}`;
   $("#stats").replaceChildren(...[["Speed",wpm+" wpm"],["Accuracy",acc+"%"],["Lines sent",p.sent],["Best combo",p.best],["Time",clockText(view.time)]].map(([k,v])=>{
     const d=el("div");d.append(el("dt",undefined,k),el("dd",undefined,String(v)));return d;
@@ -195,10 +200,11 @@ function finish(){
   const order=view.players.slice().sort((x,y)=>(x.place||0)-(y.place||0));
   $("#board").replaceChildren(...order.map((q,i)=>{
     const li=el("li",q.i===me?"me":"");
-    li.append(el("span","rk",String(i+1)),el("span","nm",q.i===me?"You":q.name),el("span","sp",Math.round(q.chars/5/mins)+" wpm"),el("span","st",q.team===p.team&&view.players.length>2&&q.i!==me?"Ally":q.dead?"Knocked out":"Survived"));
+    li.append(el("span","rk",String(i+1)),el("span","nm",q.i===me?"You":q.name),el("span","sp",Math.round(q.chars/5/mins)+" wpm"),el("span","st",q.boss?(q.dead?"Defeated":"Boss"):q.team===p.team&&view.players.length>2&&q.i!==me?"Ally":q.dead?"Knocked out":"Survived"));
     return li;
   }));
-  $("#board").hidden=view.players.length<=2;
+  $("#board").hidden=view.players.length<=2&&!dinfo;
+  if(dinfo)doDaily(dinfo,won,view.time);
   const fresh=online&&!rankedOnline;
   $("#again").hidden=online&&(rankedOnline||!(room&&room.host));
   if(rankedOnline){
@@ -207,6 +213,90 @@ function finish(){
     setTimeout(()=>{if(w&&ws===w&&!playing){w.onclose=null;w.close();ws=null;room=null}},2500);
   }
   local=null;show(false,true);
+}
+
+/* ---------- daily challenge ---------- */
+const dayNum=()=>Math.floor(Date.now()/864e5);
+function dailyInfo(){
+  const day=dayNum(),h=Math.imul(day^0x9e3779b9,2654435761)>>>0;
+  const d={day,seed:h,wpm:45+(h%7)*10,mods:{rise:!!(h>>>3&1),dark:!!(h>>>4&1),decay:!!(h>>>5&1)},letters:(h>>>6&3)===0};
+  const bits=[d.letters&&"letters only",d.mods.rise&&"rising tide",d.mods.dark&&"blackouts",d.mods.decay&&"leaky banks"].filter(Boolean);
+  d.text=`Today: a ${d.wpm} wpm bot${bits.length?", "+bits.join(", "):", no modifiers"}. Win faster to rank higher, or last longer if you lose.`;
+  d.label=new Date(day*864e5).toLocaleDateString([],{month:"short",day:"numeric",timeZone:"UTC"});
+  return d;
+}
+const sbHeaders=()=>({apikey:window.KF_SUPABASE_CONFIG.key});
+async function dailyRows(day){
+  const c=window.KF_SUPABASE_CONFIG,r=await fetch(`${c.url}/rest/v1/daily_scores?day=eq.${day}&select=name,won,time,score&order=score.desc&limit=300`,{headers:sbHeaders()});
+  if(!r.ok)throw new Error("board");return r.json();
+}
+async function postDaily(row){
+  const c=window.KF_SUPABASE_CONFIG,r=await fetch(`${c.url}/rest/v1/daily_scores`,{method:"POST",headers:{...sbHeaders(),"Content-Type":"application/json",Prefer:"return=minimal"},body:JSON.stringify(row)});
+  if(!r.ok)throw new Error("post");
+}
+function fillBoard(ul,rows,name){
+  const seen=new Set(),best=[];
+  for(const r of rows){const k=String(r.name).toLowerCase();if(!seen.has(k)){seen.add(k);best.push(r)}}
+  ul.replaceChildren(...(best.length?best.slice(0,12).map((r,i)=>{
+    const li=el("li",r.name===name?"me":"");
+    li.append(el("span","rk",String(i+1)),el("span","nm",String(r.name)),el("span","sp",clockText(r.time)),el("span","st",r.won?"Won":"Lost"));
+    return li;
+  }):[el("li","empty","No scores yet today.")]));
+  return best;
+}
+async function doDaily(info,won,time){
+  const name=(($("#dnick").value||"").trim()||"Player").slice(0,16),score=won?Math.max(1,10000-time):Math.min(time,3600);
+  store.set("kf-nick",$("#dnick").value);
+  const old=load("kf-daily",null);
+  if(!old||old.day!==info.day||score>old.score)store.set("kf-daily",JSON.stringify({day:info.day,score,won,time}));
+  const rl=$("#rankline"),bd=$("#board"),line=won?`Daily won in ${clockText(time)}`:`Daily lost after ${clockText(time)}`;
+  rl.hidden=false;rl.textContent=line;
+  if(!window.KF_SUPABASE_CONFIG){bd.hidden=true;return}
+  bd.replaceChildren(el("li","empty","Sending your score…"));
+  try{
+    await postDaily({day:info.day,name,won,time:+time.toFixed(1),score:+score.toFixed(1)});
+    const best=fillBoard(bd,await dailyRows(info.day),name),at=best.findIndex(r=>r.name===name);
+    if(at>=0)rl.textContent=`${line}, rank ${at+1} of ${best.length} today`;
+  }catch{bd.replaceChildren(el("li","empty","Could not reach the leaderboard. Your result is saved on this device."))}
+}
+$("#dnick").oninput=()=>store.set("kf-nick",$("#dnick").value);
+$("#dboard").onclick=async()=>{
+  const d=dailyInfo(),ul=$("#dlist");
+  $("#dlg-dailyrules").textContent=d.text;$("#dnote").textContent="";ul.replaceChildren(el("li","empty","Loading…"));$("#dlg-daily").showModal();
+  if(!window.KF_SUPABASE_CONFIG){ul.replaceChildren();$("#dnote").textContent="The leaderboard needs the online connection.";return}
+  try{fillBoard(ul,await dailyRows(d.day),($("#dnick").value||"").trim())}catch{ul.replaceChildren();$("#dnote").textContent="Could not reach the leaderboard."}
+};
+
+/* ---------- replay links ---------- */
+async function pipe(stream,bytes,cap){
+  const w=stream.writable.getWriter();w.write(bytes).catch(()=>{});w.close().catch(()=>{});
+  const rd=stream.readable.getReader(),parts=[];let n=0;
+  for(;;){const {done,value}=await rd.read();if(done)break;n+=value.length;if(cap&&n>cap){rd.cancel();throw new Error("too big")}parts.push(value)}
+  const out=new Uint8Array(n);let o=0;for(const x of parts){out.set(x,o);o+=x.length}return out;
+}
+const toB64=u=>{let s="";for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")};
+const fromB64=t=>Uint8Array.from(atob(t.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
+async function replayLink(d){
+  const z=await pipe(new CompressionStream("gzip"),new TextEncoder().encode(JSON.stringify(d)));
+  return location.href.split("#")[0]+"#r="+toB64(z);
+}
+async function openLink(hash){
+  try{
+    if(hash.length>120000)throw 0;
+    const d=JSON.parse(new TextDecoder().decode(await pipe(new DecompressionStream("gzip"),fromB64(hash),3e6)));
+    if(!validReplay(d))throw 0;
+    history.replaceState(null,"",location.pathname+location.search);
+    watchReplay(d,"link");
+  }catch{note("That replay link is damaged or incomplete.")}
+}
+async function copyLink(d,btn){
+  const old=btn.textContent;
+  const say=t=>{btn.textContent=t;setTimeout(()=>{btn.textContent=old},2200)};
+  try{
+    const url=await replayLink(d);
+    if(url.length>30000)return say("Too long, save the file");
+    await navigator.clipboard.writeText(url);say("Link copied");
+  }catch{say("Could not copy")}
 }
 
 /* ---------- replays ---------- */
@@ -223,20 +313,20 @@ function saveReplays(){
 function keepReplay(data){
   data.me=me;data.meta=lastMeta;lastReplay=data;
   replays.unshift(data);replays=replays.slice(0,8);saveReplays();
-  $("#watch").hidden=false;
+  $("#watch").hidden=false;$("#share").hidden=!navigator.clipboard;
 }
 function validReplay(d){
   const ok=n=>Number.isInteger(n);
   return d&&d.v===1&&ok(d.seed)&&ok(d.steps)&&d.steps>=0&&d.steps<=60000&&ok(d.me)&&Array.isArray(d.roster)&&d.roster.length>=2&&d.roster.length<=16&&d.me>=0&&d.me<d.roster.length
     &&d.roster.every(r=>r&&typeof r.name==="string"&&ok(r.team)&&typeof r.wpm==="number"&&(r.ghost==null||Array.isArray(r.ghost)))
-    &&typeof d.words==="string"&&d.opts&&typeof d.opts==="object"&&Array.isArray(d.events)&&d.events.length<=60000
+    &&typeof d.words==="string"&&(d.meta==null||(typeof d.meta==="object"&&(d.meta.mode==null||typeof d.meta.mode==="string")))&&d.opts&&typeof d.opts==="object"&&Array.isArray(d.events)&&d.events.length<=60000
     &&d.events.every(e=>Array.isArray(e)&&ok(e[0])&&e[1]>=0&&e[1]<=3&&ok(e[1])&&ok(e[2])&&e[2]>=0&&e[2]<d.roster.length);
 }
 function listReplays(){
   $("#rlist").replaceChildren(...(replays.length?replays.map((d,idx)=>{
     const m=d.meta||{},li=el("li","rep"),b=(label,fn)=>{const x=el("button",undefined,label);x.type="button";x.onclick=fn;return x};
     li.append(el("span","rn",`${m.mode||"Match"}${d.opts&&d.opts.letters?", letters":""}, ${m.won?"win":"loss"}`),el("span","rd",`${clockText(d.time)}${m.at?" · "+when(m.at):""}`),
-      b("Watch",()=>{$("#dlg-replays").close();watchReplay(d,"menu")}),b("Save file",()=>download(d)),
+      b("Watch",()=>{$("#dlg-replays").close();watchReplay(d,"menu")}),b("Copy link",e=>copyLink(d,e.currentTarget)),b("Save file",()=>download(d)),
       b("Delete",()=>{replays.splice(idx,1);saveReplays();listReplays()}));
     return li;
   }):[el("li","empty","No replays yet. Finish a match and it will show up here.")]));
@@ -294,6 +384,7 @@ $("#rp").onclick=()=>{
 };
 $("#rs").onclick=()=>{const r=replay;if(!r)return;const S=[.5,1,2,4];r.speed=S[(S.indexOf(r.speed)+1)%S.length];$("#rs").textContent=r.speed+"x"};
 $("#rseek").oninput=()=>seekReplay(+$("#rseek").value);
+$("#share").onclick=e=>{if(lastReplay)copyLink(lastReplay,e.currentTarget)};
 $("#watch").onclick=()=>{if(lastReplay){$("#end").hidden=true;watchReplay(lastReplay,"end")}};
 $("#open-replays").onclick=()=>{$("#rnote").textContent="";listReplays();$("#dlg-replays").showModal()};
 
@@ -438,7 +529,7 @@ function connect(){
     const m=JSON.parse(e.data);
     if(m.t==="err")note(m.msg);
     else if(m.t==="lobby"){if(!room&&!rankedOnline)note("");room=m;
-      if(rankedOnline&&m.host&&!startSent&&m.slots.filter(Boolean).length>=2){startSent=true;send({t:"start",words:"",forfeit:true})}mode=m.mode;if(mode==="custom")[ta,tb]=KF.split(m.size);else $("#size").value=m.size;shared=!!m.shared;letters=!!m.letters;wpms=m.wpms;if(!playing)lobby()}
+      if(rankedOnline&&m.host&&!startSent&&m.slots.filter(Boolean).length>=2){startSent=true;send({t:"start",words:"",forfeit:true})}mode=m.mode;if(mode==="custom")[ta,tb]=KF.split(m.size);else if(mode!=="boss")$("#size").value=m.size;if(mode==="boss")ta=m.size;shared=!!m.shared;letters=!!m.letters;Object.assign(mods,m.mods);wpms=m.wpms;if(!playing)lobby()}
     else if(m.t==="replay"){if(lastMeta&&!replay)keepReplay(m.data)}
     else if(m.t==="start"){me=m.me;view=null;count=3;begin()}
     else if(m.t==="state"&&playing){
@@ -482,6 +573,7 @@ $("#tb").onchange=()=>{tb=Math.max(1,Math.min(8,+$("#tb").value|0||1));changed()
 $("#shared").onchange=()=>{shared=$("#shared").checked;changed()};
 $("#letters").onchange=()=>{letters=$("#letters").checked;changed()};
 $("#ghost").onchange=lobby;
+for(const k of ["rise","dark","decay"])$("#m-"+k).onchange=()=>{mods[k]=$("#m-"+k).checked;changed()};
 $("#list").oninput=()=>{store.set("kf-words",$("#list").value);lobby()};
 $("#go").onclick=()=>{if(mode==="ranked")findMatch();else if(online)send({t:"start",words:$("#list").value});else startLocal()};
 $("#again").onclick=()=>{if(online)send({t:"start",words:$("#list").value});else{$("#end").hidden=true;startLocal()}};
@@ -512,4 +604,5 @@ addEventListener("pointerdown",e=>{
 document.addEventListener("click",e=>{if(!playing&&e.target.closest&&e.target.closest("button"))Sfx.click()});
 
 applySettings();lobby();requestAnimationFrame(frame);
+if(location.hash.startsWith("#r="))openLink(location.hash.slice(3));
 })();

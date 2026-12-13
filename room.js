@@ -1,11 +1,11 @@
 // One online room: lobby and match. Used by server.js.
 (function(root){
 function createRoom(code,KF,onEmpty){
-const r={code,clients:[],mode:"1v1",size:8,shared:false,letters:false,wpms:Array(16).fill(45),game:null,timer:null,count:0};
+const r={code,clients:[],mode:"1v1",size:8,shared:false,letters:false,mods:{rise:false,dark:false,decay:false},wpms:Array(16).fill(45),game:null,timer:null,count:0};
 const wpm=v=>Math.max(10,Math.min(250,v|0||45));
 function lobby(){
   const slots=Array(16).fill(null);for(const c of r.clients)slots[c.slot]=c.name;
-  for(const c of r.clients)c.send({t:"lobby",code:r.code,you:c.slot,host:r.clients[0]===c,mode:r.mode,size:r.size,shared:r.shared,letters:r.letters,wpms:r.wpms,slots});
+  for(const c of r.clients)c.send({t:"lobby",code:r.code,you:c.slot,host:r.clients[0]===c,mode:r.mode,size:r.size,shared:r.shared,letters:r.letters,mods:r.mods,wpms:r.wpms,slots});
 }
 const freeSlot=n=>{for(let i=0;i<n;i++)if(!r.clients.some(c=>c.slot===i))return i;return -1};
 function join(c,name){
@@ -39,8 +39,9 @@ function handle(c,m){
     if(s>=0&&s<n&&!r.clients.some(o=>o.slot===s))c.slot=s;
   }else if(r.clients[0]!==c)return;
   else if(m.t==="set"){
-    const mode=["1v1","2v2","royale","custom"].includes(m.mode)?m.mode:"1v1",size=mode==="custom"?KF.split(m.size).reduce((x,y)=>x*100+y):KF.sizeOf("royale",m.size);
+    const mode=["1v1","2v2","royale","custom","boss"].includes(m.mode)?m.mode:"1v1",size=mode==="custom"?KF.split(m.size).reduce((x,y)=>x*100+y):mode==="boss"?Math.max(1,Math.min(4,m.size|0||1)):KF.sizeOf("royale",m.size);
     r.shared=!!m.shared;r.letters=!!m.letters;
+    r.mods={rise:!!(m.mods&&m.mods.rise),dark:!!(m.mods&&m.mods.dark),decay:!!(m.mods&&m.mods.decay)};
     const next=KF.sizeOf(mode,size);
     if(r.clients.length>next)c.send({t:"err",msg:"Too many people in the room for that mode."});
     else{
@@ -63,9 +64,10 @@ function broadcast(){
 function start(words,forfeit){
   const roster=Array.from({length:KF.sizeOf(r.mode,r.size)},(_,i)=>{
     const person=r.clients.find(c=>c.slot===i);
-    return {name:person?person.name:"Bot "+(i+1),team:KF.teamOf(r.mode,i,r.size),wpm:person?0:r.wpms[i]};
+    const boss=r.mode==="boss"&&i===KF.sizeOf(r.mode,r.size)-1;
+    return {name:person?person.name:boss?"Boss":"Bot "+(i+1),team:KF.teamOf(r.mode,i,r.size),wpm:person?0:r.wpms[i],boss};
   });
-  r.game=KF.createGame(roster,words,{sharedBank:r.shared,forfeit,letters:r.letters});r.count=3;
+  r.game=KF.createGame(roster,words,{sharedBank:r.shared,forfeit,letters:r.letters,mods:r.mods});r.count=3;
   for(const c of r.clients)c.send({t:"start",me:c.slot});
   let last=Date.now();
   r.timer=setInterval(()=>{
