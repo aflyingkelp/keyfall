@@ -48,7 +48,7 @@ function handle(c,m){
       for(const o of r.clients)if(o.slot>=next){o.slot=-1;o.slot=freeSlot(next)}
     }
     if(Array.isArray(m.wpms))r.wpms=Array.from({length:16},(_,i)=>wpm(m.wpms[i]));
-  }else if(m.t==="start")return start(String(m.words||"").slice(0,20000));
+  }else if(m.t==="start")return start(String(m.words||"").slice(0,20000),!!m.forfeit);
   lobby();
 }
 function broadcast(){
@@ -56,12 +56,12 @@ function broadcast(){
   r.game.fx.length=0;
   if(r.game.over){stop();lobby()}
 }
-function start(words){
+function start(words,forfeit){
   const roster=Array.from({length:KF.sizeOf(r.mode,r.size)},(_,i)=>{
     const person=r.clients.find(c=>c.slot===i);
     return {name:person?person.name:"Bot "+(i+1),team:KF.teamOf(r.mode,i,r.size),wpm:person?0:r.wpms[i]};
   });
-  r.game=KF.createGame(roster,words,{sharedBank:r.shared});r.count=3;
+  r.game=KF.createGame(roster,words,{sharedBank:r.shared,forfeit});r.count=3;
   for(const c of r.clients)c.send({t:"start",me:c.slot});
   let last=Date.now();
   r.timer=setInterval(()=>{

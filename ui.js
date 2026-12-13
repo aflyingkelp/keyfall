@@ -6,17 +6,16 @@ const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k
 const load=(k,d)=>{try{const v=JSON.parse(store.get(k));return v==null?d:v}catch{return d}};
 const TEAL=[77,242,196],CORAL=[255,106,128],SUN=[255,200,107],TIDE=[108,196,255],VIOLET=[187,156,255];
 const KIND_COLOR={shield:TIDE,small:TEAL,big:SUN,dig:CORAL,steal:VIOLET};
-const MODES=[["1v1","1v1","One opponent","g-1v1"],["2v2","2v2","You and a partner against two","g-2v2"],["royale","Battle royale","Last tank standing, 3 to 16 players","g-royale"],["custom","Custom","Any team size against any other","g-2v2"],["ranked","Ranked","Rated 1v1 against a bot that matches your rating","g-1v1"]];
+const MODES=[["1v1","1v1","Head to head","g-1v1"],["2v2","2v2","Two against two","g-2v2"],["royale","Battle royale","3 to 16 players, one survives","g-royale"],["custom","Custom","Pick both team sizes","g-2v2"],["ranked","Ranked","Queue against real players","g-1v1"]];
 const TIERS=[["Shell",0],["Reef",900],["Tide",1100],["Current",1300],["Abyss",1550],["Leviathan",1800]];
 const tierOf=r=>TIERS.filter(t=>r>=t[1]).pop()[0];
-const rankWpm=r=>Math.max(15,Math.min(220,Math.round(15+(r-600)*.12)));
-const PRESETS=[["Learner",25],["Casual",45],["Quick",70],["Pro",100],["Insane",160]];
+const PRESETS=[["Easy",25],["Normal",45],["Hard",70],["Expert",100],["Insane",160]];
 const TEAMC=["var(--lagoon)","var(--coral)"],NAMES=Object.fromEntries(MODES.map(m=>[m[0],m[1]]));
 const fill=r=>r.style.setProperty("--fill",((r.value-r.min)/(r.max-r.min)*100)+"%");
 
 /* ---------- settings ---------- */
 const settings=Object.assign({sound:true,vol:70,amb:true,q:matchMedia("(pointer: coarse)").matches?2:3,fx:2,shake:true,calm:matchMedia("(prefers-reduced-motion: reduce)").matches},load("kf-settings",{}));
-Sea.radius=20.5;Sea.init($("#sea"));FX.init($("#fx"));
+Sea.radius=6.5;Sea.init($("#sea"));FX.init($("#fx"));
 let nogl=false;
 function applySettings(){
   Sfx.set({on:settings.sound,vol:settings.vol/100,ambience:settings.amb});
@@ -41,7 +40,7 @@ window.addEventListener("resize",()=>{Sea.resize();FX.resize()});
 
 /* ---------- state ---------- */
 let mode="1v1",wpms=Array(16).fill(45),local=null,view=null,me=0,count=0,playing=false,ws=null,room=null,online=false,resets=0,minis=[];
-let ta=3,tb=3,shared=false,ranked=null,gmode="water",gdata=null,elo=Object.assign({r:800,games:0},load("kf-elo",{}));
+let ta=3,tb=3,shared=false,ranked=null,queue=null,rankedOnline=false,startSent=false,gmode="water",gdata=null,elo=Object.assign({r:800,games:0},load("kf-elo",{}));
 let saved=load("kf-ghost",null),ys=null,fs=null,juice=null,lv=[0,0],ag=[0,0];
 let beat=0,tickAt=-1,shownCount=-1,lastTyped="",last=performance.now();
 {const s=load("kf-setup",null);if(s&&NAMES[s.mode]&&Array.isArray(s.wpms)){mode=s.mode;wpms=Array.from({length:16},(_,i)=>+s.wpms[i]||45);$("#size").value=s.size;$("#all").value=s.all;ta=s.ta||3;tb=s.tb||3;shared=!!s.shared}}
@@ -62,22 +61,26 @@ function changed(){
 
 /* ---------- menu ---------- */
 function lobby(){
-  const inRoom=online&&room,host=isHost(),dis=!host;
+  const inRoom=online&&room,host=isHost(),dis=inRoom&&!host;
   $("#where").hidden=!window.KF_SERVER&&!window.KF_SUPABASE_CONFIG;
   $("#solo").setAttribute("aria-pressed",!online);$("#online").setAttribute("aria-pressed",online);
+  const queueOk=!!window.KF_SUPABASE_CONFIG&&!window.KF_SERVER;
+  if(mode==="ranked"&&!(online&&queueOk))mode="1v1";
   $("#join").hidden=!online||!!room;
   $("#room").textContent=inRoom?`Room ${room.code}. Friends join with this code.${host?"":" Waiting for the host to start."}`:"";
-  $("#modes").replaceChildren(...MODES.filter(m=>!(online&&m[0]==="ranked")).map(([k,name,desc,glyph])=>{
+  $("#modes").replaceChildren(...MODES.filter(m=>m[0]!=="ranked"||(online&&queueOk)).map(([k,name,desc,glyph])=>{
     const b=el("button","mode");b.type="button";b.disabled=dis;b.setAttribute("aria-pressed",mode===k);
     b.append(Board.sym(glyph,"glyph"),el("b",undefined,name),el("span",undefined,desc));
     b.onclick=()=>{mode=k;changed()};return b;
   }));
-  const rk=mode==="ranked",teamy=mode==="2v2"||mode==="custom";
+  const rk=mode==="ranked";
+  $("#code").parentElement.hidden=$("#joinbtn").hidden=rk;
+  const teamy=mode==="2v2"||mode==="custom";
   $("#sizebox").hidden=mode!=="royale";$("#teambox").hidden=mode!=="custom";
   $("#sharebox").hidden=!(mode==="2v2"||mode==="custom"&&(ta>1||tb>1));
   document.querySelector(".speed").hidden=$("#presets").hidden=rk;
   $("#rankbox").replaceChildren();
-  if(rk){const b=el("span",undefined,`${tierOf(elo.r)} · rating ${elo.r}`),sm=el("small",undefined,`Your opponent types about ${rankWpm(elo.r)} wpm. Win to climb, lose to drop.`);$("#rankbox").append(b,sm)}
+  if(rk)$("#rankbox").append(el("span",undefined,`${tierOf(elo.r)}, rating ${elo.r}`),el("small",undefined,`${elo.games} ranked ${elo.games===1?"game":"games"}. You are matched with the closest rating in the queue, and the search widens the longer you wait.`));
   $("#ta").value=ta;$("#tb").value=tb;$("#shared").checked=shared;
   $("#ta").disabled=$("#tb").disabled=$("#shared").disabled=$("#size").disabled=$("#all").disabled=$("#allr").disabled=dis;
   $("#presets").replaceChildren(...PRESETS.map(([name,v])=>{
@@ -87,12 +90,11 @@ function lobby(){
   }));
   $("#ghostbox").hidden=online||mode!=="1v1"||!saved;
   const ghost=!$("#ghostbox").hidden&&$("#ghost").checked;
-  $("#slots").replaceChildren(...Array.from({length:size()},(_,i)=>{
+  $("#slots").replaceChildren(...Array.from({length:rk?0:size()},(_,i)=>{
     const row=el("div","slot"),dot=el("i","dot");
     const person=inRoom?room.slots[i]:null,mine=inRoom?i===room.you:!online&&i===0;
     dot.style.setProperty("--c",teamy?TEAMC[KF.teamOf(mode,i,code())]:mine?"var(--lagoon)":"var(--mist)");
     row.append(dot);
-    if(rk&&!mine){row.classList.add("person");row.append(el("span","nm","Rated bot"));return row}
     if(mine||person||ghost){
       row.classList.add("person");
       row.append(el("span",mine?"nm you":"nm",mine?(inRoom?person+" (you)":"You"):person||"Your ghost"));
@@ -106,15 +108,16 @@ function lobby(){
     if(inRoom){const b=el("button","sit","Sit");b.type="button";b.onclick=()=>send({t:"sit",slot:i});row.append(b)}
     return row;
   }));
-  $("#go").hidden=online&&!(room&&room.host);
+  $("#go").hidden=online&&!rk&&!(room&&room.host);
+  $("#go").textContent=rk?(queue?"Cancel search":"Find match"):"Play";
   const n=KF.cleanList($("#list").value).length;
   $("#listnote").textContent=!n?"Using the built-in words.":n>=12?`Using your ${n} words.`:`${n} usable words. Add at least ${12-n} more.`;
 }
-function show(game){
-  playing=game;$("#game").hidden=!game;$("#lobby").hidden=game;
+function show(game,end){
+  playing=game;$("#game").hidden=!game;$("#lobby").hidden=game||!!end;$("#end").hidden=!end;
   document.body.classList.toggle("menu",!game);document.body.classList.toggle("play",game);
   Sea.setMood(game?1:0);
-  if(!game){$("#clock").textContent="";input.blur();Sea.tank(0,null);Sea.tank(1,null);Sea.setDanger(0);$("#count").textContent="";lobby()}
+  if(!game){$("#clock").textContent="";input.blur();Sea.tank(0,null);Sea.tank(1,null);Sea.setDanger(0);$("#count").textContent="";if(!end)lobby()}
   scrollTo(0,0);
 }
 
@@ -135,14 +138,14 @@ function begin(){
   resets=0;lastTyped="";input.value="";input.disabled=false;minis=[];$("#minis").replaceChildren();
   ys=Board.buildSide($("#you"),"you");fs=Board.buildSide($("#foe"),"foe");
   lv=[0,0];ag=[0,0];beat=0;tickAt=-1;shownCount=-1;
-  $("#result").hidden=true;note("");
+  note("");
   juice=Juice.create({
     me:()=>me,foe:foeIdx,ally:i=>view.players[i].team===view.players[me].team,rect:rectOf,shake,
     side:i=>i===me?ys:i===foeIdx()?fs:null,
     surface:i=>{const r=rectOf(i),k=i===me?0:1;return r.bottom-1.5-lv[k]*(r.height-3)},
     bump:(i,a)=>{const k=i===me?0:i===foeIdx()?1:-1;if(k>=0)ag[k]=Math.min(1.5,ag[k]+a)}
   });
-  $("#modeline").textContent=NAMES[mode]+(mode==="royale"?` · ${size()} players`:"")+(online&&room?` · Room ${room.code}`:"");
+  $("#modeline").textContent=rankedOnline&&ranked?`Ranked, against ${ranked.name} (${ranked.opp})`:NAMES[mode]+(mode==="royale"?` · ${size()} players`:mode==="custom"?` · ${ta} v ${tb}`:"")+(online&&room?` · Room ${room.code}`:"");
   show(true);input.focus({preventScroll:true});
 }
 function startLocal(){
@@ -150,8 +153,7 @@ function startLocal(){
   const ghost=mode==="1v1"&&$("#ghost").checked&&saved;
   const roster=Array.from({length:size()},(_,i)=>({name:i?(ghost?"Ghost":"Bot "+(i+1)):"You",team:KF.teamOf(mode,i,code()),wpm:i&&!ghost?wpms[i]:0,ghost:i&&ghost?saved.events:null}));
   ranked=null;
-  if(mode==="ranked"){const opp=elo.r+Math.round((Math.random()-.5)*120);ranked={opp};roster[1]={name:"Rated bot",team:1,wpm:rankWpm(opp),ghost:null}}
-  local=KF.createGame(roster,mode==="ranked"?"":$("#list").value,{sharedBank:shared});me=0;count=3;view=local.view(0);begin();sync();
+  local=KF.createGame(roster,$("#list").value,{sharedBank:shared});me=0;count=3;view=local.view(0);begin();sync();
 }
 function rate(won){
   const exp=1/(1+Math.pow(10,(ranked.opp-elo.r)/400)),k=elo.games<10?48:28,before=elo.r;
@@ -159,9 +161,10 @@ function rate(won){
   return {d:elo.r-before,r:elo.r,tier:tierOf(elo.r),from:tierOf(before)};
 }
 function quit(){
-  if(ranked&&local&&!local.over){const r=rate(false);setTimeout(()=>note(`Ranked loss: ${r.d} rating. Now ${r.r}.`))}
+  let lost="";
+  if(ranked&&rankedOnline){const r=rate(false);lost=` Ranked loss: ${r.d} rating, now ${r.r}.`}
   if(online&&ws){send({t:"quit"});ws.onclose=null;ws.close();ws=null;room=null}
-  local=null;view=null;$("#result").hidden=true;show(false);note("Match ended.");
+  rankedOnline=false;local=null;view=null;show(false);note("You left the match."+lost);
 }
 const clockText=t=>Math.floor(t/60)+":"+String(Math.floor(t%60)).padStart(2,"0");
 function finish(){
@@ -173,19 +176,28 @@ function finish(){
   gdata=view.hist&&view.hist.length>1?{hist:view.hist,n:view.players.length,teams:view.players.map(q=>q.team),me,foe:foeIdx()}:null;
   gmode="water";document.querySelector(".graph").hidden=!gdata;graph();
   const rl=$("#rankline");rl.hidden=!rk;
-  if(rk){rl.replaceChildren("Rating ",el("b",undefined,String(rk.r))," ",el("span",rk.d>=0?"up":"down",(rk.d>=0?"+":"")+rk.d),` · ${rk.tier}`+(rk.tier!==rk.from?(rk.d>0?" (promoted)":" (demoted)"):""))}
+  if(rk)rl.replaceChildren("Rating ",el("b",undefined,String(rk.r))," ",el("span",rk.d>=0?"up":"down",(rk.d>=0?"+":"")+rk.d),` · ${rk.tier}`+(rk.tier!==rk.from?(rk.d>0?", promoted":", demoted"):""));
   if(local&&mode==="1v1"&&view.time>=15){
     const log=local.players[0].log,score=p.sent/mins;
     if(log.some(e=>e.word)&&(!saved||score>saved.score)){saved={score,events:log};store.set("kf-ghost",JSON.stringify(saved))}
   }
-  const r=$("#result");r.hidden=false;r.className="result "+(won?"win":"lose");
-  $("#title").textContent=title;
-  $("#sub").textContent=`${wpm} wpm, ${acc}% accuracy\n${p.sent} lines sent, best combo ${p.best}`;
+  const t=$("#title");t.textContent=title;t.className="end-title "+(won?"win":"lose");
+  $("#end-mode").textContent=(rankedOnline?"Ranked":NAMES[mode])+" · "+clockText(view.time);
+  $("#sub").textContent=`${wpm} wpm, ${acc}% accuracy, ${p.sent} lines sent, best combo ${p.best}`;
   $("#stats").replaceChildren(...[["Speed",wpm+" wpm"],["Accuracy",acc+"%"],["Lines sent",p.sent],["Best combo",p.best],["Time",clockText(view.time)]].map(([k,v])=>{
     const d=el("div");d.append(el("dt",undefined,k),el("dd",undefined,String(v)));return d;
   }));
-  $("#go").textContent="Play again";
-  local=null;show(false);
+  const order=view.players.slice().sort((x,y)=>(x.place||0)-(y.place||0));
+  $("#board").replaceChildren(...order.map((q,i)=>{
+    const li=el("li",q.i===me?"me":"");
+    li.append(el("span","rk",String(i+1)),el("span","nm",q.i===me?"You":q.name),el("span","sp",Math.round(q.chars/5/mins)+" wpm"),el("span","st",q.team===p.team&&view.players.length>2&&q.i!==me?"Ally":q.dead?"Knocked out":"Survived"));
+    return li;
+  }));
+  $("#board").hidden=view.players.length<=2;
+  const fresh=online&&!rankedOnline;
+  $("#again").hidden=online&&(rankedOnline||!(room&&room.host));
+  if(rankedOnline){if(ws){ws.onclose=null;ws.close();ws=null}room=null;rankedOnline=false}
+  local=null;show(false,true);
 }
 
 /* ---------- results graph ---------- */
@@ -320,7 +332,8 @@ function connect(){
   ws.onmessage=e=>{
     const m=JSON.parse(e.data);
     if(m.t==="err")note(m.msg);
-    else if(m.t==="lobby"){if(!room)note("");room=m;mode=m.mode;if(mode==="custom")[ta,tb]=KF.split(m.size);else $("#size").value=m.size;shared=!!m.shared;wpms=m.wpms;if(!playing)lobby()}
+    else if(m.t==="lobby"){if(!room&&!rankedOnline)note("");room=m;
+      if(rankedOnline&&m.host&&!startSent&&m.slots.filter(Boolean).length>=2){startSent=true;send({t:"start",words:"",forfeit:true})}mode=m.mode;if(mode==="custom")[ta,tb]=KF.split(m.size);else $("#size").value=m.size;shared=!!m.shared;wpms=m.wpms;if(!playing)lobby()}
     else if(m.t==="start"){me=m.me;view=null;count=3;begin()}
     else if(m.t==="state"&&playing){
       view=m.view;count=m.count;
@@ -331,8 +344,25 @@ function connect(){
   };
   ws.onclose=()=>{room=null;if(online){if(playing){view=null;show(false)}note(ws.reason&&typeof ws.reason==="string"?ws.reason:"Disconnected.");lobby()}};
 }
-$("#solo").onclick=()=>{online=false;if(ws){ws.onclose=null;ws.close()}room=null;note("");lobby()};
-$("#online").onclick=()=>{online=true;if(mode==="ranked")mode="1v1";note("");lobby()};
+function findMatch(){
+  if(queue){queue.stop();queue=null;note("Search cancelled.");lobby();return}
+  const name=($("#nick").value||"").trim()||"Player";store.set("kf-nick",$("#nick").value);
+  note("Connecting to the queue…");
+  queue=KFQueue(window.KF_SUPABASE_CONFIG,{name,rating:elo.r},{
+    status:note,
+    error:m=>{queue=null;note(m);lobby()},
+    match(code,opp,first){
+      queue=null;ranked={opp:opp.rating,name:opp.name};rankedOnline=true;startSent=false;
+      note(`Found ${opp.name}, rating ${opp.rating}. Joining…`);$("#code").value=code;online=true;lobby();
+      // the first to join a room hosts it, so the two players join a moment apart
+      setTimeout(connect,first?0:1500);
+      setTimeout(()=>{if(rankedOnline&&!playing){note("Your opponent didn't join. Try again.");rankedOnline=false;ranked=null;if(ws){ws.onclose=null;ws.close();ws=null}room=null;lobby()}},15000);
+    }
+  });
+  lobby();
+}
+$("#solo").onclick=()=>{if(queue){queue.stop();queue=null}online=false;if(ws){ws.onclose=null;ws.close()}room=null;note("");lobby()};
+$("#online").onclick=()=>{online=true;note("");lobby()};
 $("#joinbtn").onclick=()=>{store.set("kf-nick",$("#nick").value);connect()};
 
 /* ---------- menu controls ---------- */
@@ -346,7 +376,9 @@ $("#tb").onchange=()=>{tb=Math.max(1,Math.min(8,+$("#tb").value|0||1));changed()
 $("#shared").onchange=()=>{shared=$("#shared").checked;changed()};
 $("#ghost").onchange=lobby;
 $("#list").oninput=()=>{store.set("kf-words",$("#list").value);lobby()};
-$("#go").onclick=()=>{if(online)send({t:"start",words:$("#list").value});else startLocal()};
+$("#go").onclick=()=>{if(mode==="ranked")findMatch();else if(online)send({t:"start",words:$("#list").value});else startLocal()};
+$("#again").onclick=()=>{if(online)send({t:"start",words:$("#list").value});else{$("#end").hidden=true;startLocal()}};
+$("#tomenu").onclick=()=>{$("#end").hidden=true;$("#lobby").hidden=false;Sea.setMood(0);lobby();scrollTo(0,0)};
 for(const [b,d] of [["#open-rules","#dlg-rules"],["#open-words","#dlg-words"],["#open-settings","#dlg-settings"]])$(b).onclick=()=>{if(d==="#dlg-settings")reflect();$(d).showModal()};
 for(const d of document.querySelectorAll("dialog"))d.addEventListener("click",e=>{
   if(e.target!==d)return;

@@ -312,7 +312,8 @@ function createGame(roster,customText,opts){
     input,tick,
     target(i,j){const p=players[i],o=players[j];if(p&&o&&!o.dead&&o.team!==p.team){p.target=j;dropOrphans()}},
     bank(i){const p=players[i];if(p)p.banking=!p.banking},
-    leave(i){const p=players[i];if(p){p.bot=true;p.wpm=p.wpm||40;p.typed="";p.live=false;p.name+=" (bot)"}},
+    leave(i){const p=players[i];if(p&&opts.forfeit&&!p.dead){p.place=players.filter(o=>!o.dead).length;p.dead=true;p.typed="";p.live=false;p.pending=[];knockOut();return}
+      if(p){p.bot=true;p.wpm=p.wpm||40;p.typed="";p.live=false;p.name+=" (bot)"}},
     // what one person is allowed to see
     view(me){
       return {time:g.time,over:g.over,winner:g.winner,fx:g.fx,hist:g.over?g.hist:undefined,players:players.map(p=>{

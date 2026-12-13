@@ -39,10 +39,8 @@ window.Board=(function(){
     for(const t of [r.tIn,r.tArmor,r.tHeat,r.tBoost]){t.hidden=true;r.tags.append(t)}
     const chips=el("div","chips");chips.append(r.bank.c,abil);
     sec.replaceChildren(head,box,chips,r.tags);
-    if(who==="foe"){
-      r.watch=el("div","watch");r.watch.setAttribute("aria-label","What your target is typing");
-      r.wk=el("span","wk");r.ww=el("span","ww");r.watch.append(r.wk,r.ww);sec.append(r.watch);
-    }
+    r.watch=el("div","watch "+who);r.watch.setAttribute("aria-label",who==="foe"?"What your target is typing":"What you are typing");
+    r.wk=el("span","wk");r.ww=el("span","ww");r.watch.append(r.wk,r.ww);sec.append(r.watch);r.who=who;
     return r;
   }
 
@@ -125,11 +123,12 @@ window.Board=(function(){
     const w=p.watch,fog=p.fog>0;
     const sig=p.dead+"|"+fog+"|"+(w?w.kind+w.word+w.n:"");
     if(sig===r._w)return;r._w=sig;
-    cls(r.watch,"alert",!!w&&!fog&&w.word==="fire");cls(r.watch,"fog",fog);
+    const mine=r.who!=="foe";
+    cls(r.watch,"alert",!mine&&!!w&&!fog&&w.word==="fire");cls(r.watch,"fog",fog);
     if(p.dead){txt(r.wk,"Knocked out");r.ww.replaceChildren();return}
-    if(fog){txt(r.wk,"Fog: their typing is hidden");r.ww.textContent="········";return}
-    if(!w){txt(r.wk,"Not typing");r.ww.replaceChildren();return}
-    txt(r.wk,w.word==="fire"?"They are firing their bank. Type wall now":WATCH[w.kind]||"");
+    if(fog){txt(r.wk,mine?"Fog is on. They can't see your typing":"Fog. Their typing is hidden");r.ww.textContent="········";return}
+    if(!w){txt(r.wk,mine?"You":"Not typing");r.ww.replaceChildren();return}
+    txt(r.wk,mine?(WATCH[w.kind]||"").replace(/^They/,"You"):w.word==="fire"?"Firing the bank. Type wall now":WATCH[w.kind]||"");
     const b=el("b",undefined,w.word.slice(0,w.n));r.ww.replaceChildren(b,w.word.slice(w.n));
   }
 
