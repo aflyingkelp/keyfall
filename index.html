@@ -42,6 +42,8 @@
     <nav class="links" aria-label="More">
       <button type="button" class="link" id="open-rules">Rules</button>
       <button type="button" class="link" id="open-words">Words</button>
+      <button type="button" class="link" id="open-presets">Presets</button>
+      <button type="button" class="link" id="open-ladder">Ladder</button>
       <button type="button" class="link" id="open-replays">Replays</button>
       <button type="button" class="link" id="open-settings">Settings</button>
     </nav>
@@ -53,6 +55,7 @@
     </div>
     <div id="join" class="join" hidden>
       <label>Name<input type="text" id="nick" maxlength="14" placeholder="Player" autocomplete="off"></label>
+      <label>Crew<input type="text" id="crew" maxlength="4" placeholder="ABC" autocomplete="off" autocapitalize="characters"></label>
       <label>Room<input type="text" id="code" maxlength="8" placeholder="abcd" autocomplete="off" autocapitalize="characters"></label>
       <button type="button" id="joinbtn" class="solid">Join room</button>
     </div>
@@ -66,6 +69,7 @@
         <label class="stepper" id="tbl">Their team<input type="number" id="tb" min="1" max="8" value="3"></label>
       </div>
       <label id="sharebox" class="check"><input type="checkbox" id="shared"> Share one bank with teammates</label>
+      <label id="handicapbox" class="check"><input type="checkbox" id="handicap"> Handicap: slower players deal more and take less <small id="handinote"></small></label>
       <label id="lettersbox" class="check"><input type="checkbox" id="letters"> Letters only: one key for most moves, two for a big attack</label>
       <fieldset id="modsbox" class="mods"><legend>Modifiers</legend>
         <label class="check"><input type="checkbox" id="m-rise"> Rising tide: everyone gets a new row every 12 seconds</label>
@@ -75,6 +79,7 @@
       <div id="dailybox" class="dailybox" hidden>
         <p id="dailyrules"></p>
         <label>Name<input type="text" id="dnick" maxlength="14" placeholder="Player" autocomplete="off"></label>
+        <label>Crew<input type="text" id="dcrew" maxlength="4" placeholder="ABC" autocomplete="off" autocapitalize="characters"></label>
         <button type="button" id="dboard" class="solid">Today's leaderboard</button>
       </div>
       <p id="rankbox" class="rankbox"></p>
@@ -169,6 +174,26 @@
   </form>
 </dialog>
 
+<dialog id="dlg-presets" class="sheet" aria-labelledby="pre-h">
+  <form method="dialog">
+    <h2 id="pre-h">Rule presets</h2>
+    <p>Save the current setup (mode, team sizes, modifiers, handicap, bot speeds and word list) and share it as a link. Anyone who opens the link gets the same setup.</p>
+    <div class="row-btns"><input type="text" id="pname" maxlength="30" placeholder="Name this setup" aria-label="Preset name"><button type="button" id="psave" class="solid">Save current rules</button></div>
+    <ul id="plist" class="rlist"></ul>
+    <p id="pnote" class="note"></p>
+    <button class="solid">Done</button>
+  </form>
+</dialog>
+<dialog id="dlg-ladder" class="sheet" aria-labelledby="lad-h">
+  <form method="dialog">
+    <h2 id="lad-h">Ladder</h2>
+    <p>Ranked ratings from everyone who plays online. A crew's score is the sum of its five best players.</p>
+    <div class="gtabs"><button type="button" id="lp" aria-pressed="true">Players</button><button type="button" id="lc" aria-pressed="false">Crews</button></div>
+    <ol id="llist" class="board"></ol>
+    <p id="lnote" class="note"></p>
+    <button class="solid">Done</button>
+  </form>
+</dialog>
 <dialog id="dlg-daily" class="sheet" aria-labelledby="daily-h">
   <form method="dialog">
     <h2 id="daily-h">Daily challenge</h2>

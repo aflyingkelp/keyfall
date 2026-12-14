@@ -194,3 +194,10 @@ input[type=range]:disabled{opacity:.45}
 .dailybox label{display:grid;gap:4px;font-size:14px;color:var(--mist)}
 .board .empty{display:block;color:var(--mist);font-size:14px}
 #dlist{margin-top:12px}
+
+/* handicap, edges and ladder */
+.check small{display:block;margin-top:2px;color:var(--mist);font-size:13px}
+.slot .edge{font:600 12px var(--ui);color:var(--sun);white-space:nowrap}
+#llist{margin:14px 0 8px}
+.sheet .gtabs{margin:14px 0 0}
+.row-btns input[type=text]{flex:1;min-width:140px}

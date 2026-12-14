@@ -6,7 +6,7 @@ const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k
 const load=(k,d)=>{try{const v=JSON.parse(store.get(k));return v==null?d:v}catch{return d}};
 const TEAL=[77,242,196],CORAL=[255,106,128],SUN=[255,200,107],TIDE=[108,196,255],VIOLET=[187,156,255];
 const KIND_COLOR={shield:TIDE,small:TEAL,big:SUN,dig:CORAL,steal:VIOLET};
-const MODES=[["1v1","1v1","Head to head","g-1v1"],["2v2","2v2","Two against two","g-2v2"],["royale","Battle royale","3 to 16 players, one survives","g-royale"],["custom","Custom","Pick both team sizes","g-2v2"],["boss","Boss","Your team against one huge bot","g-royale"],["daily","Daily","The same match for everyone today","g-1v1"],["ranked","Ranked","Queue against real players","g-1v1"]];
+const MODES=[["1v1","1v1","Head to head","g-1v1"],["2v2","2v2","Two against two","g-2v2"],["royale","Battle royale","3 to 16 players, one survives","g-royale"],["custom","Custom","Pick both team sizes","g-2v2"],["boss","Boss","Your team against one huge bot","g-royale"],["survival","Survival","Endless waves, last as long as you can","g-royale"],["daily","Daily","The same match for everyone today","g-1v1"],["ranked","Ranked","Queue against real players","g-1v1"]];
 const TIERS=[["Shell",0],["Reef",900],["Tide",1100],["Current",1300],["Abyss",1550],["Leviathan",1800]];
 const tierOf=r=>TIERS.filter(t=>r>=t[1]).pop()[0];
 const PRESETS=[["Easy",25],["Normal",45],["Hard",70],["Expert",100],["Insane",160]];
@@ -40,22 +40,23 @@ window.addEventListener("resize",()=>{Sea.resize();FX.resize()});
 
 /* ---------- state ---------- */
 let mode="1v1",wpms=Array(16).fill(45),local=null,view=null,me=0,count=0,playing=false,ws=null,room=null,online=false,resets=0,minis=[];
-let ta=3,tb=3,shared=false,letters=false,mods={rise:false,dark:false,decay:false},daily=null,ranked=null,queue=null,rankedOnline=false,startSent=false,gmode="water",gdata=null,elo=Object.assign({r:800,games:0},load("kf-elo",{}));
+let ta=3,tb=3,shared=false,letters=false,handicap=false,avgWpm=+load("kf-wpm",45)||45,mods={rise:false,dark:false,decay:false},daily=null,ranked=null,queue=null,rankedOnline=false,startSent=false,gmode="water",gdata=null,elo=Object.assign({r:800,games:0},load("kf-elo",{}));
 let saved=load("kf-ghost",null),ys=null,fs=null,juice=null,lv=[0,0],ag=[0,0];
 let beat=0,tickAt=-1,shownCount=-1,lastTyped="",last=performance.now();
-{const s=load("kf-setup",null);if(s&&NAMES[s.mode]&&Array.isArray(s.wpms)){mode=s.mode;wpms=Array.from({length:16},(_,i)=>+s.wpms[i]||45);$("#size").value=s.size;$("#all").value=s.all;ta=s.ta||3;tb=s.tb||3;shared=!!s.shared;letters=!!s.letters;Object.assign(mods,s.mods)}}
+{const s=load("kf-setup",null);if(s&&NAMES[s.mode]&&Array.isArray(s.wpms)){mode=s.mode;wpms=Array.from({length:16},(_,i)=>+s.wpms[i]||45);$("#size").value=s.size;$("#all").value=s.all;ta=s.ta||3;tb=s.tb||3;shared=!!s.shared;letters=!!s.letters;handicap=!!s.handicap;Object.assign(mods,s.mods)}}
 $("#allr").value=$("#all").value;fill($("#allr"));
 $("#nick").value=store.get("kf-nick")||"";$("#list").value=store.get("kf-words")||"";
 
-const code=()=>mode==="custom"?ta*100+tb:mode==="boss"?ta:+$("#size").value;
+const bossy=()=>mode==="boss"||mode==="survival";
+const code=()=>mode==="custom"?ta*100+tb:bossy()?ta:+$("#size").value;
 const size=()=>KF.sizeOf(mode,code());
 const send=m=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify(m))};
 const isHost=()=>!online||(room&&room.host);
 const clampWpm=v=>Math.max(10,Math.min(250,v|0||45));
 const note=s=>{$("#notice").textContent=s||""};
 function changed(){
-  store.set("kf-setup",JSON.stringify({mode,wpms,size:$("#size").value,all:$("#all").value,ta,tb,shared,letters,mods}));
-  if(online&&room&&room.host)send({t:"set",mode,size:code(),wpms,shared,letters,mods});
+  store.set("kf-setup",JSON.stringify({mode,wpms,size:$("#size").value,all:$("#all").value,ta,tb,shared,letters,handicap,mods}));
+  if(online&&room&&room.host)send({t:"set",mode,size:code(),wpms,shared,letters,handicap,mods});
   lobby();
 }
 
@@ -75,13 +76,15 @@ function lobby(){
   }));
   const rk=mode==="ranked";
   $("#code").parentElement.hidden=$("#joinbtn").hidden=rk;
-  const teamy=mode==="2v2"||mode==="custom"||mode==="boss",dl=mode==="daily";
+  const teamy=mode==="2v2"||mode==="custom"||bossy(),dl=mode==="daily";
   $("#sizebox").hidden=mode!=="royale";$("#teambox").hidden=mode!=="custom"&&mode!=="boss";
-  $("#vs").hidden=$("#tbl").hidden=mode==="boss";
-  $("#sharebox").hidden=!(mode==="2v2"||mode==="custom"&&(ta>1||tb>1)||mode==="boss"&&ta>1);
+  $("#vs").hidden=$("#tbl").hidden=bossy();
+  $("#sharebox").hidden=!(mode==="2v2"||mode==="custom"&&(ta>1||tb>1)||bossy()&&ta>1);
   $("#dailybox").hidden=!dl;$("#modsbox").hidden=rk||dl;
   if(dl){const d=dailyInfo();$("#dailyrules").textContent=d.text;$("#dnick").value=store.get("kf-nick")||$("#dnick").value}
   for(const k of ["rise","dark","decay"]){$("#m-"+k).checked=mods[k];$("#m-"+k).disabled=dis}
+  $("#handicapbox").hidden=rk||dl||bossy();$("#handicap").checked=handicap;$("#handicap").disabled=dis;
+  $("#handinote").textContent=`Your speed counts as ${avgWpm} wpm, from your recent matches.`;
   document.querySelector(".speed").hidden=$("#presets").hidden=rk||dl;
   $("#rankbox").replaceChildren();
   if(rk)$("#rankbox").append(el("span",undefined,`${tierOf(elo.r)}, rating ${elo.r}`),el("small",undefined,`${elo.games} ranked ${elo.games===1?"game":"games"}. You are matched with the closest rating in the queue, and the search widens the longer you wait.`));
@@ -94,6 +97,8 @@ function lobby(){
   }));
   $("#ghostbox").hidden=online||mode!=="1v1"||!saved;
   const ghost=!$("#ghostbox").hidden&&$("#ghost").checked;
+  const edges=handicap&&!rk&&!dl&&!bossy()&&!ghost?(inRoom?room.edges:KF.edgesFor(Array.from({length:size()},(_,i)=>({team:KF.teamOf(mode,i,code()),speed:i===0&&!online?avgWpm:wpms[i]})))):null;
+  const edgeTag=i=>edges&&edges[i]>1?el("small","edge",`Edge x${edges[i].toFixed(1)}`):el("span");
   $("#slots").replaceChildren(...Array.from({length:rk||dl?0:size()},(_,i)=>{
     const row=el("div","slot"),dot=el("i","dot");
     const person=inRoom?room.slots[i]:null,mine=inRoom?i===room.you:!online&&i===0;
@@ -101,14 +106,14 @@ function lobby(){
     row.append(dot);
     if(mine||person||ghost){
       row.classList.add("person");
-      row.append(el("span",mine?"nm you":"nm",mine?(inRoom?person+" (you)":"You"):person||"Your ghost"));
+      row.append(el("span",mine?"nm you":"nm",mine?(inRoom?person+" (you)":"You"):person||"Your ghost"),edgeTag(i));
       return row;
     }
     const rg=el("input"),out=el("output",undefined,wpms[i]+" wpm");
-    rg.type="range";rg.min=10;rg.max=250;rg.step=5;rg.value=wpms[i];rg.disabled=dis;rg.setAttribute("aria-label",`${mode==="boss"&&i===size()-1?"Boss":"Bot "+(i+1)} words per minute`);fill(rg);
+    rg.type="range";rg.min=10;rg.max=250;rg.step=5;rg.value=wpms[i];rg.disabled=dis;rg.setAttribute("aria-label",`${bossy()&&i===size()-1?(mode==="survival"?"Waves":"Boss"):"Bot "+(i+1)} words per minute`);fill(rg);
     rg.oninput=()=>{wpms[i]=clampWpm(+rg.value);out.textContent=wpms[i]+" wpm";fill(rg)};
     rg.onchange=changed;
-    row.append(el("span","nm",mode==="boss"&&i===size()-1?"Boss":"Bot "+(i+1)),rg,out);
+    row.append(el("span","nm",bossy()&&i===size()-1?(mode==="survival"?"Waves":"Boss"):"Bot "+(i+1)),rg,out,edgeTag(i));
     if(inRoom){const b=el("button","sit","Sit");b.type="button";b.onclick=()=>send({t:"sit",slot:i});row.append(b)}
     return row;
   }));
@@ -150,19 +155,21 @@ function begin(){
     surface:i=>{const r=rectOf(i),k=i===me?0:1;return r.bottom-1.5-lv[k]*(r.height-3)},
     bump:(i,a)=>{const k=i===me?0:i===foeIdx()?1:-1;if(k>=0)ag[k]=Math.min(1.5,ag[k]+a)}
   });
-  $("#modeline").textContent=daily?`Daily challenge, ${daily.label}`:rankedOnline&&ranked?`Ranked, against ${ranked.name} (${ranked.opp})`:NAMES[mode]+(mode==="royale"?` · ${size()} players`:mode==="custom"?` · ${ta} v ${tb}`:"")+(mode==="boss"?` · ${ta} vs the boss`:"")+(letters&&!rankedOnline?" · Letters":"")+(online&&room?` · Room ${room.code}`:"");
+  $("#modeline").textContent=daily?`Daily challenge, ${daily.label}`:rankedOnline&&ranked?`Ranked, against ${ranked.name} (${ranked.opp})`:NAMES[mode]+(mode==="royale"?` · ${size()} players`:mode==="custom"?` · ${ta} v ${tb}`:"")+(mode==="boss"?` · ${ta} vs the boss`:mode==="survival"?` · ${ta} on the team`:"")+(handicap&&!bossy()&&!daily?" · Handicap":"")+(letters&&!rankedOnline?" · Letters":"")+(online&&room?` · Room ${room.code}`:"");
   show(true);input.focus({preventScroll:true});
 }
 function startLocal(){
   if(playing)return;
   const ghost=mode==="1v1"&&$("#ghost").checked&&saved,info=mode==="daily"?dailyInfo():null,last=size()-1;
-  const roster=Array.from({length:size()},(_,i)=>({name:i?(ghost?"Ghost":mode==="boss"&&i===last?"Boss":"Bot "+(i+1)):"You",team:KF.teamOf(mode,i,code()),wpm:i&&!ghost?(info?info.wpm:wpms[i]):0,ghost:i&&ghost?saved.events:null,boss:mode==="boss"&&i===last}));
+  const ed=handicap&&!bossy()&&!info&&!ghost?KF.edgesFor(Array.from({length:size()},(_,i)=>({team:KF.teamOf(mode,i,code()),speed:i?wpms[i]:avgWpm}))):null;
+  const roster=Array.from({length:size()},(_,i)=>({edge:ed?ed[i]:1,name:i?(ghost?"Ghost":bossy()&&i===last?(mode==="survival"?"Wave 1":"Boss"):"Bot "+(i+1)):"You",team:KF.teamOf(mode,i,code()),wpm:i&&!ghost?(info?info.wpm:wpms[i]):0,ghost:i&&ghost?saved.events:null,boss:bossy()&&i===last}));
   ranked=null;daily=info;
-  local=KF.createGame(roster,info?"":$("#list").value,info?{seed:info.seed,mods:info.mods,letters:info.letters}:{sharedBank:shared,letters,mods});me=0;count=3;view=local.view(0);begin();sync();
+  local=KF.createGame(roster,info?"":$("#list").value,info?{seed:info.seed,mods:info.mods,letters:info.letters}:{sharedBank:shared,letters,mods,waves:mode==="survival"});me=0;count=3;view=local.view(0);begin();sync();
 }
 function rate(won){
   const exp=1/(1+Math.pow(10,(ranked.opp-elo.r)/400)),k=elo.games<10?48:28,before=elo.r;
   elo.r=Math.max(100,elo.r+Math.round(k*((won?1:0)-exp)));elo.games++;store.set("kf-elo",JSON.stringify(elo));ranked=null;
+  reportRating();
   return {d:elo.r-before,r:elo.r,tier:tierOf(elo.r),from:tierOf(before)};
 }
 function quit(){
@@ -176,9 +183,9 @@ const clockText=t=>Math.floor(t/60)+":"+String(Math.floor(t%60)).padStart(2,"0")
 function finish(){
   const p=view.players[me],mins=Math.max(view.time,1)/60,won=view.winner===p.team;
   const wpm=Math.round(p.chars/5/mins),acc=p.keys?Math.round(100*(1-p.errs/p.keys)):100;
-  const title=won?(mode==="boss"?"Boss defeated":view.players.length===4&&mode==="2v2"?"Your team wins":"You win"):mode==="boss"?"The boss wins":mode==="royale"&&p.place?`Out in place ${p.place}`:"You lose";
+  const title=mode==="survival"?`Wave ${view.wave}`:won?(bossy()?"Boss defeated":view.players.length===4&&mode==="2v2"?"Your team wins":"You win"):bossy()?"The boss wins":mode==="royale"&&p.place?`Out in place ${p.place}`:"You lose";
   juice.end(won);
-  lastMeta={at:Date.now(),mode:rankedOnline?"Ranked":NAMES[mode],won,time:view.time};
+  lastMeta={at:Date.now(),mode:rankedOnline?"Ranked":NAMES[mode],won,time:view.time,note:mode==="survival"?`wave ${view.wave}`:undefined};
   const dinfo=daily;daily=null;
   lastReplay=null;$("#watch").hidden=true;$("#share").hidden=true;
   if(local)keepReplay(local.replay());
@@ -186,12 +193,18 @@ function finish(){
   gdata=view.hist&&view.hist.length>1?{hist:view.hist,n:view.players.length,teams:view.players.map(q=>q.team),me,foe:foeIdx()}:null;
   gmode="water";document.querySelector(".graph").hidden=!gdata;graph();
   const rl=$("#rankline");rl.hidden=!rk;
+  if(mode==="survival"){
+    const b=load("kf-survival",null),better=!b||view.wave>b.wave||(view.wave===b.wave&&view.time>b.time);
+    if(better)store.set("kf-survival",JSON.stringify({wave:view.wave,time:view.time}));
+    rl.hidden=false;rl.textContent=!b?`Wave ${view.wave}, your first run`:better?`New best: wave ${view.wave}, up from wave ${b.wave}`:`Your best is wave ${b.wave}`;
+  }
+  if(!dinfo&&!letters&&view.time>=20&&p.keys>=40){avgWpm=Math.round(avgWpm*.7+wpm*.3);store.set("kf-wpm",String(avgWpm))}
   if(rk)rl.replaceChildren("Rating ",el("b",undefined,String(rk.r))," ",el("span",rk.d>=0?"up":"down",(rk.d>=0?"+":"")+rk.d),` · ${rk.tier}`+(rk.tier!==rk.from?(rk.d>0?", promoted":", demoted"):""));
   if(local&&mode==="1v1"&&view.time>=15){
     const log=local.players[0].log,score=p.sent/mins;
     if(log.some(e=>e.word)&&(!saved||score>saved.score)){saved={score,events:log};store.set("kf-ghost",JSON.stringify(saved))}
   }
-  const t=$("#title");t.textContent=title;t.className="end-title "+(won?"win":"lose");
+  const t=$("#title");t.textContent=title;t.className="end-title "+(mode==="survival"?"":won?"win":"lose");
   $("#end-mode").textContent=(rankedOnline?"Ranked":dinfo?"Daily, "+dinfo.label:NAMES[mode])+" · "+clockText(view.time);
   $("#sub").textContent=`${wpm} wpm, ${acc}% accuracy, ${p.sent} lines sent, best combo ${p.best}`;
   $("#stats").replaceChildren(...[["Speed",wpm+" wpm"],["Accuracy",acc+"%"],["Lines sent",p.sent],["Best combo",p.best],["Time",clockText(view.time)]].map(([k,v])=>{
@@ -200,7 +213,7 @@ function finish(){
   const order=view.players.slice().sort((x,y)=>(x.place||0)-(y.place||0));
   $("#board").replaceChildren(...order.map((q,i)=>{
     const li=el("li",q.i===me?"me":"");
-    li.append(el("span","rk",String(i+1)),el("span","nm",q.i===me?"You":q.name),el("span","sp",Math.round(q.chars/5/mins)+" wpm"),el("span","st",q.boss?(q.dead?"Defeated":"Boss"):q.team===p.team&&view.players.length>2&&q.i!==me?"Ally":q.dead?"Knocked out":"Survived"));
+    li.append(el("span","rk",String(i+1)),el("span","nm",q.i===me?"You":q.name),el("span","sp",Math.round(q.chars/5/mins)+" wpm"),el("span","st",q.boss?(mode==="survival"?"Wave "+view.wave:q.dead?"Defeated":"Boss"):q.team===p.team&&view.players.length>2&&q.i!==me?"Ally":q.dead?"Knocked out":"Survived"));
     return li;
   }));
   $("#board").hidden=view.players.length<=2&&!dinfo;
@@ -245,7 +258,7 @@ function fillBoard(ul,rows,name){
   return best;
 }
 async function doDaily(info,won,time){
-  const name=(($("#dnick").value||"").trim()||"Player").slice(0,16),score=won?Math.max(1,10000-time):Math.min(time,3600);
+  const name=tagged((($("#dnick").value||"").trim()||"Player").slice(0,14)).slice(0,24),score=won?Math.max(1,10000-time):Math.min(time,3600);
   store.set("kf-nick",$("#dnick").value);
   const old=load("kf-daily",null);
   if(!old||old.day!==info.day||score>old.score)store.set("kf-daily",JSON.stringify({day:info.day,score,won,time}));
@@ -299,6 +312,100 @@ async function copyLink(d,btn){
   }catch{say("Could not copy")}
 }
 
+/* ---------- crews and the ladder ---------- */
+const crewOf=()=>{const c=(store.get("kf-crew")||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,4);return c.length>=2?c:""};
+const tagged=n=>{const c=crewOf();return c?`[${c}] ${n}`:n};
+for(const id of ["#crew","#dcrew"]){
+  $(id).value=store.get("kf-crew")||"";
+  $(id).oninput=()=>{const v=$(id).value.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,4);$(id).value=v;store.set("kf-crew",v);for(const o of ["#crew","#dcrew"])if(o!==id)$(o).value=v};
+}
+// the player is known to the ladder only by a hash of a secret kept in this browser
+const pid=(()=>{let v=store.get("kf-pid");if(!v||v.length<16){v=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("");store.set("kf-pid",v)}return v})();
+const ladderKey=async()=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(pid))),b=>b.toString(16).padStart(2,"0")).join("");
+const ladderName=()=>((store.get("kf-nick")||"").trim()||"Player").slice(0,16);
+const ladderOn=()=>!!window.KF_SUPABASE_CONFIG&&!window.KF_SERVER&&!!(window.crypto&&crypto.subtle);
+async function reportRating(){
+  if(!ladderOn()||!elo.games)return;
+  try{
+    const c=window.KF_SUPABASE_CONFIG;
+    await fetch(`${c.url}/rest/v1/rpc/report_rating`,{method:"POST",headers:{...sbHeaders(),"Content-Type":"application/json"},body:JSON.stringify({p_key:await ladderKey(),p_name:ladderName(),p_crew:crewOf(),p_rating:elo.r,p_games:elo.games})});
+  }catch{}
+}
+let ladderRows=[],lmode="players";
+function drawLadder(){
+  const ul=$("#llist"),myCrew=crewOf(),me=ladderName();
+  $("#lp").setAttribute("aria-pressed",lmode==="players");$("#lc").setAttribute("aria-pressed",lmode==="crews");
+  const row=(i,name,val,tag,mine)=>{const li=el("li",mine?"me":"");li.append(el("span","rk",String(i+1)),el("span","nm",name),el("span","sp",String(val)),el("span","st",tag));return li};
+  if(lmode==="players"){
+    ul.replaceChildren(...(ladderRows.length?ladderRows.slice(0,25).map((r,i)=>row(i,(r.crew?`[${r.crew}] `:"")+r.name,r.rating,tierOf(r.rating),r.name===me&&r.crew===myCrew)):[el("li","empty","Nobody is on the ladder yet. Win a ranked match to get on it.")]));
+    return;
+  }
+  const crews=new Map();
+  for(const r of ladderRows)if(r.crew){if(!crews.has(r.crew))crews.set(r.crew,[]);crews.get(r.crew).push(r.rating)}
+  const list=[...crews].map(([tag,rs])=>({tag,n:rs.length,total:rs.sort((a,b)=>b-a).slice(0,5).reduce((a,b)=>a+b,0)})).sort((a,b)=>b.total-a.total);
+  ul.replaceChildren(...(list.length?list.slice(0,25).map((c,i)=>row(i,`[${c.tag}]`,c.total,`${c.n} ${c.n===1?"player":"players"}`,c.tag===myCrew)):[el("li","empty","No crews yet. Add a crew tag next to your name and play ranked.")]));
+}
+async function showLadder(){
+  $("#lnote").textContent="";$("#llist").replaceChildren(el("li","empty","Loading…"));$("#dlg-ladder").showModal();
+  await reportRating();
+  try{
+    const c=window.KF_SUPABASE_CONFIG,r=await fetch(`${c.url}/rest/v1/ladder?select=name,crew,rating,games&games=gt.0&order=rating.desc&limit=300`,{headers:sbHeaders()});
+    if(!r.ok)throw 0;ladderRows=await r.json();drawLadder();
+  }catch{$("#llist").replaceChildren();$("#lnote").textContent="Could not reach the ladder."}
+}
+$("#open-ladder").hidden=!ladderOn();
+$("#open-ladder").onclick=showLadder;
+$("#lp").onclick=()=>{lmode="players";drawLadder()};$("#lc").onclick=()=>{lmode="crews";drawLadder()};
+
+/* ---------- rule presets ---------- */
+let presets=load("kf-presets",[]);if(!Array.isArray(presets))presets=[];
+const RULE_MODES=["1v1","2v2","royale","custom","boss","survival"];
+const rulesNow=name=>({n:name,mode,ta,tb,size:+$("#size").value||8,shared,letters,handicap,mods:{...mods},wpms:wpms.slice(0,16),words:$("#list").value.slice(0,3000)});
+function cleanRules(r){
+  if(!r||typeof r!=="object"||!RULE_MODES.includes(r.mode))return null;
+  const n=(v,lo,hi,d)=>{v=+v;return Number.isFinite(v)?Math.max(lo,Math.min(hi,Math.round(v))):d},m=r.mods&&typeof r.mods==="object"?r.mods:{};
+  return {n:String(r.n||"Shared rules").slice(0,30),mode:r.mode,ta:n(r.ta,1,8,3),tb:n(r.tb,1,8,3),size:n(r.size,3,16,8),shared:!!r.shared,letters:!!r.letters,handicap:!!r.handicap,
+    mods:{rise:!!m.rise,dark:!!m.dark,decay:!!m.decay},wpms:Array.from({length:16},(_,i)=>n(Array.isArray(r.wpms)?r.wpms[i]:45,10,250,45)),words:typeof r.words==="string"?r.words.slice(0,3000):""};
+}
+function applyRules(r){
+  mode=r.mode;ta=r.ta;tb=r.tb;$("#size").value=r.size;shared=r.shared;letters=r.letters;handicap=r.handicap;Object.assign(mods,r.mods);wpms=r.wpms.slice();
+  $("#list").value=r.words;store.set("kf-words",r.words);
+  $("#all").value=$("#allr").value=wpms[1];fill($("#allr"));changed();
+}
+function listPresets(){
+  const b=(t,f)=>{const x=el("button",undefined,t);x.type="button";x.onclick=f;return x};
+  $("#plist").replaceChildren(...(presets.length?presets.map((r,i)=>{
+    const li=el("li","rep"),extra=[r.letters&&"letters",r.handicap&&"handicap",Object.values(r.mods).some(Boolean)&&"modifiers"].filter(Boolean);
+    li.append(el("span","rn",r.n),el("span","rd",[NAMES[r.mode],...extra].join(", ")),
+      b("Use",()=>{if(!isHost()){$("#pnote").textContent="Only the host can change the rules in a room.";return}$("#dlg-presets").close();applyRules(r);note(`Loaded "${r.n}". Press Play.`)}),
+      b("Copy link",e=>copyRules(r,e.currentTarget)),
+      b("Delete",()=>{presets.splice(i,1);store.set("kf-presets",JSON.stringify(presets));listPresets()}));
+    return li;
+  }):[el("li","empty","No saved rules yet. Set up a match, then save it here.")]));
+}
+$("#psave").onclick=()=>{
+  if(!RULE_MODES.includes(mode)){$("#pnote").textContent="Pick one of the regular modes first. Ranked and Daily have fixed rules.";return}
+  $("#pnote").textContent="";
+  presets.unshift(rulesNow($("#pname").value.trim().slice(0,30)||`${NAMES[mode]} rules`));presets=presets.slice(0,12);
+  store.set("kf-presets",JSON.stringify(presets));$("#pname").value="";listPresets();
+};
+$("#open-presets").onclick=()=>{$("#pnote").textContent="";listPresets();$("#dlg-presets").showModal()};
+async function copyRules(r,btn){
+  const old=btn.textContent,say=t=>{btn.textContent=t;setTimeout(()=>{btn.textContent=old},2200)};
+  try{
+    const z=await pipe(new CompressionStream("gzip"),new TextEncoder().encode(JSON.stringify(r)));
+    await navigator.clipboard.writeText(location.href.split("#")[0]+"#p="+toB64(z));say("Link copied");
+  }catch{say("Could not copy")}
+}
+async function openRules(hash){
+  try{
+    const r=cleanRules(JSON.parse(new TextDecoder().decode(await pipe(new DecompressionStream("gzip"),fromB64(hash),2e5))));
+    if(!r)throw 0;
+    history.replaceState(null,"",location.pathname+location.search);
+    online=false;applyRules(r);note(`Loaded "${r.n}" from the link. Press Play.`);
+  }catch{note("That rules link is damaged or incomplete.")}
+}
+
 /* ---------- replays ---------- */
 let replay=null,lastReplay=null,lastMeta=null,replays=load("kf-replays",[]);
 if(!Array.isArray(replays))replays=[];
@@ -325,7 +432,7 @@ function validReplay(d){
 function listReplays(){
   $("#rlist").replaceChildren(...(replays.length?replays.map((d,idx)=>{
     const m=d.meta||{},li=el("li","rep"),b=(label,fn)=>{const x=el("button",undefined,label);x.type="button";x.onclick=fn;return x};
-    li.append(el("span","rn",`${m.mode||"Match"}${d.opts&&d.opts.letters?", letters":""}, ${m.won?"win":"loss"}`),el("span","rd",`${clockText(d.time)}${m.at?" · "+when(m.at):""}`),
+    li.append(el("span","rn",`${m.mode||"Match"}${d.opts&&d.opts.letters?", letters":""}, ${m.note||(m.won?"win":"loss")}`),el("span","rd",`${clockText(d.time)}${m.at?" · "+when(m.at):""}`),
       b("Watch",()=>{$("#dlg-replays").close();watchReplay(d,"menu")}),b("Copy link",e=>copyLink(d,e.currentTarget)),b("Save file",()=>download(d)),
       b("Delete",()=>{replays.splice(idx,1);saveReplays();listReplays()}));
     return li;
@@ -407,8 +514,8 @@ function graph(){
   }
   svg.replaceChildren(...out);
 }
-for(const b of document.querySelectorAll(".gtabs button"))b.onclick=()=>{
-  gmode=b.dataset.g;for(const x of document.querySelectorAll(".gtabs button"))x.setAttribute("aria-pressed",x===b);graph();
+for(const b of document.querySelectorAll(".graph .gtabs button"))b.onclick=()=>{
+  gmode=b.dataset.g;for(const x of document.querySelectorAll(".graph .gtabs button"))x.setAttribute("aria-pressed",x===b);graph();
 };
 
 /* ---------- drawing a frame of the match ---------- */
@@ -424,8 +531,8 @@ function sync(){
   Board.deck($("#word"),view,me,input.value,count>0);
   const mb=$("#mode");
   if(mb._b!==p.banking){mb._b=p.banking;mb.setAttribute("aria-pressed",p.banking);mb.replaceChildren(p.banking?"Banking":"Sending",el("small",undefined,"Tab"));mb.title="Press Tab to switch between sending and banking"}
-  const c=$("#clock"),sd=view.time>=120;
-  c.classList.toggle("sd",sd);Board.txt(c,(sd?"Sudden death · ":"")+clockText(view.time));
+  const c=$("#clock"),sd=view.time>=120&&!view.wave;
+  c.classList.toggle("sd",sd);Board.txt(c,(view.wave?`Wave ${view.wave} · `:sd?"Sudden death · ":"")+clockText(view.time));
   input.disabled=p.dead;
 }
 function countdown(){
@@ -524,12 +631,12 @@ function connect(){
   if(ws){ws.onclose=null;ws.close()}
   note("Connecting…");
   ws=window.KF_SERVER?new WebSocket((location.protocol==="https:"?"wss://":"ws://")+location.host):KFNet(window.KF_SUPABASE_CONFIG);
-  ws.onopen=()=>send({t:"join",name:$("#nick").value,code:$("#code").value});
+  ws.onopen=()=>send({t:"join",name:crewOf()?tagged(($("#nick").value||"").trim()||"Player"):$("#nick").value,code:$("#code").value,wpm:avgWpm});
   ws.onmessage=e=>{
     const m=JSON.parse(e.data);
     if(m.t==="err")note(m.msg);
     else if(m.t==="lobby"){if(!room&&!rankedOnline)note("");room=m;
-      if(rankedOnline&&m.host&&!startSent&&m.slots.filter(Boolean).length>=2){startSent=true;send({t:"start",words:"",forfeit:true})}mode=m.mode;if(mode==="custom")[ta,tb]=KF.split(m.size);else if(mode!=="boss")$("#size").value=m.size;if(mode==="boss")ta=m.size;shared=!!m.shared;letters=!!m.letters;Object.assign(mods,m.mods);wpms=m.wpms;if(!playing)lobby()}
+      if(rankedOnline&&m.host&&!startSent&&m.slots.filter(Boolean).length>=2){startSent=true;send({t:"start",words:"",forfeit:true})}mode=m.mode;if(mode==="custom")[ta,tb]=KF.split(m.size);else if(mode!=="boss")$("#size").value=m.size;if(bossy())ta=m.size;shared=!!m.shared;letters=!!m.letters;handicap=!!m.handicap;Object.assign(mods,m.mods);wpms=m.wpms;if(!playing)lobby()}
     else if(m.t==="replay"){if(lastMeta&&!replay)keepReplay(m.data)}
     else if(m.t==="start"){me=m.me;view=null;count=3;begin()}
     else if(m.t==="state"&&playing){
@@ -543,7 +650,7 @@ function connect(){
 }
 function findMatch(){
   if(queue){queue.stop();queue=null;note("Search cancelled.");lobby();return}
-  const name=($("#nick").value||"").trim()||"Player";store.set("kf-nick",$("#nick").value);
+  const name=tagged(($("#nick").value||"").trim()||"Player");store.set("kf-nick",$("#nick").value);
   note("Connecting to the queue…");
   queue=KFQueue(window.KF_SUPABASE_CONFIG,{name,rating:elo.r},{
     status:note,
@@ -573,6 +680,7 @@ $("#tb").onchange=()=>{tb=Math.max(1,Math.min(8,+$("#tb").value|0||1));changed()
 $("#shared").onchange=()=>{shared=$("#shared").checked;changed()};
 $("#letters").onchange=()=>{letters=$("#letters").checked;changed()};
 $("#ghost").onchange=lobby;
+$("#handicap").onchange=()=>{handicap=$("#handicap").checked;changed()};
 for(const k of ["rise","dark","decay"])$("#m-"+k).onchange=()=>{mods[k]=$("#m-"+k).checked;changed()};
 $("#list").oninput=()=>{store.set("kf-words",$("#list").value);lobby()};
 $("#go").onclick=()=>{if(mode==="ranked")findMatch();else if(online)send({t:"start",words:$("#list").value});else startLocal()};
@@ -605,4 +713,5 @@ document.addEventListener("click",e=>{if(!playing&&e.target.closest&&e.target.cl
 
 applySettings();lobby();requestAnimationFrame(frame);
 if(location.hash.startsWith("#r="))openLink(location.hash.slice(3));
+else if(location.hash.startsWith("#p="))openRules(location.hash.slice(3));
 })();

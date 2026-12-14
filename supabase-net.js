@@ -5,7 +5,7 @@ window.KFNet=function(config){
   const PRIVATE=["hand","typed","resets","keys","errs","sent","best"];
   const sock={readyState:1,onopen:null,onmessage:null,onclose:null,reason:""};
   const id=Math.random().toString(36).slice(2,10);
-  let client=null,chan=null,hosting=null,me=null,hostId=null,slot=-1,closed=false,live=false,name="";
+  let client=null,chan=null,hosting=null,me=null,hostId=null,slot=-1,closed=false,live=false,name="",wpm=45;
   const clients=new Map(),parts={};
   const deliver=m=>{const data=JSON.stringify(m);queueMicrotask(()=>{if(!closed&&sock.onmessage)sock.onmessage({data})})};
   const fail=text=>{if(closed)return;sock.reason=text;sock.close()};
@@ -50,11 +50,11 @@ window.KFNet=function(config){
   const upFrom=(from,m)=>{
     let c=clients.get(from);
     if(!c){c=remote(from);clients.set(from,c)}
-    if(m.t==="join")hosting.join(c,m.name);else hosting.handle(c,m);
+    if(m.t==="join")hosting.join(c,m.name,m.wpm);else hosting.handle(c,m);
   };
   function becomeHost(code){
     hosting=KFRoom(code,KF);me={send:deliver,slot:-1,name:""};
-    hosting.join(me,name);
+    hosting.join(me,name,wpm);
     emit("host",{id});
   }
 
@@ -77,7 +77,7 @@ window.KFNet=function(config){
   }
 
   async function join(m){
-    name=m.name;
+    name=m.name;wpm=m.wpm;
     const code=String(m.code||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,8)||Math.random().toString(36).slice(2,6).toUpperCase();
     await loadLib();
     if(closed)return;
@@ -106,7 +106,7 @@ window.KFNet=function(config){
     await Promise.race([answer,new Promise(r=>setTimeout(r,1000))]);
     clearTimeout(retry);
     if(closed)return;
-    if(hostId)emit("up",{from:id,m:{t:"join",name}});
+    if(hostId)emit("up",{from:id,m:{t:"join",name,wpm}});
     else becomeHost(code);
   }
 

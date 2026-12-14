@@ -55,7 +55,7 @@ function handle(c,m){
     const code=String(m.code||"").toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,8)||crypto.randomBytes(2).toString("hex").toUpperCase();
     let r=rooms.get(code);
     if(!r){r=createRoom(code,KF,()=>rooms.delete(code));rooms.set(code,r)}
-    c.room=r;return r.join(c,m.name);
+    c.room=r;return r.join(c,m.name,m.wpm);
   }
   if(!c.room)return;
   if(m.t==="quit")return leave(c);

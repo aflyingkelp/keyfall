@@ -52,3 +52,10 @@ Settings (water quality, effects, sound, calm mode) are in the menu. The water f
 - **Modifiers** (any mode, synced online): Rising tide adds a row for everyone every 12 s, Blackout fogs everyone for 3 s every 20 s, Leaky banks drain banks older than 5 s.
 - **Daily** (solo): the seed, bot speed, letters mode and modifiers come from the UTC date, so everyone gets the same start. Scores go to the `daily_scores` table in the Supabase project (the public key can only insert and read, and only for today's date). Scores are client-reported, so the board is an honor system.
 - **Replay links**: "Copy replay link" packs a replay into the URL hash (gzip + base64), so anyone can open the link and watch without installing anything. Very long matches fall back to a saved file.
+
+## Handicap, survival, presets and crews
+
+- **Handicap**: tick it in a 1v1, 2v2 or custom match and slower players get an edge (more outgoing damage, less incoming) that scales with the speed gap. Your speed is the average of your recent matches; bots use their slider. Online, each player's speed is sent when they join.
+- **Survival**: your team against endless waves of bots. Each wave is faster and hits harder, and clearing one gives the team two rows back. Your best wave is saved.
+- **Presets**: save the mode, team sizes, modifiers, handicap, bot speeds and word list under a name, and copy a link (`#p=...`) that loads the same rules for anyone.
+- **Crews and ladder**: set a 2 to 4 character crew tag next to your name. It shows in front of your name, and the Ladder lists players by ranked rating and crews by the sum of their five best. Ratings are reported by the browser, so the ladder runs on trust, the same as the daily board.

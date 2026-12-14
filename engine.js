@@ -57,7 +57,7 @@ function createGame(roster,customText,opts){
   const L=!!opts.letters;
   const pools=makePools(L?"":customText);
   const pick=()=>L?sample(DIG):sample(pools.all);
-  const roster0=roster.map(r=>({name:r.name,team:r.team,wpm:r.wpm||0,ghost:r.ghost||null,boss:!!r.boss}));
+  const roster0=roster.map(r=>({name:r.name,team:r.team,wpm:r.wpm||0,ghost:r.ghost||null,boss:!!r.boss,edge:Math.max(1,Math.min(3,+r.edge||1))}));
   // match modifiers: rise = a new row for everyone every 12s, dark = a blackout every 20s, decay = old banks leak
   const M=Object.assign({rise:false,dark:false,decay:false},opts.mods);
   const rec=[];
@@ -74,12 +74,12 @@ function createGame(roster,customText,opts){
     };
     return {shield:take(pools.shield),small:take(pools.small),big:take(pools.big,w=>w.length>=Math.min(14,8+hot*2))};
   }
-  const players=roster.map((r,i)=>({i,name:r.name,team:r.team,wpm:r.wpm||0,ghost:r.ghost||null,bot:!!(r.wpm||r.ghost),boss:!!r.boss,
+  const players=roster.map((r,i)=>({i,name:r.name,team:r.team,wpm:r.wpm||0,ghost:r.ghost||null,bot:!!(r.wpm||r.ghost),boss:!!r.boss,edge:Math.max(1,Math.min(3,+r.edge||1)),
     stack:[],pending:[],hand:deal(),typed:"",live:false,dirty:false,resets:0,target:-1,msg:"",
     charge:0,bank:0,age:0,banking:false,armor:0,combo:0,best:0,b2b:0,hot:0,sent:0,chars:0,keys:0,errs:0,
     wall:0,cool:0,mir:0,mirCool:0,bomb:null,bombCool:0,fog:0,fogCool:0,swapped:false,boost:0,mult:1,
     dead:false,place:0,log:[],ai:{plan:null,acc:0,goal:4,seen:"",gi:0,gprev:0,retarget:0}}));
-  const g={players,time:0,steps:0,over:false,winner:null,fx:[],hist:[]};
+  const g={players,time:0,steps:0,wave:1,over:false,winner:null,fx:[],hist:[]};
   let histT=0;
   // teammates can share one bank
   if(opts.sharedBank){
@@ -128,6 +128,8 @@ function createGame(roster,customText,opts){
     else{
       // a boss soaks up most of what is thrown at it, and more of it the more people are on the other side
       if(o.boss){const n=players.filter(x=>!x.boss).length;o.take=(o.take||0)+lines*.5/Math.sqrt(n);lines=Math.floor(o.take);o.take-=lines}
+      // a handicapped player also takes less of what comes in
+      if(o.edge>1){o.eacc=(o.eacc||0)+lines/o.edge;lines=Math.floor(o.eacc);o.eacc-=lines}
       const soak=Math.min(o.armor,lines);o.armor-=soak;lines-=soak;if(soak)fx("soak",o.i,o.i,soak);
       if(lines)o.pending.push({n:lines,t:DELAY,banked,from:p.i});
     }
@@ -193,7 +195,8 @@ function createGame(roster,customText,opts){
       if(kind==="big"){if(p.b2b){power+=1;tags.push("B2B x"+p.b2b)}p.b2b++}
     }else{p.b2b=0;power*=.5}
     power*=1+Math.max(0,g.time-60)/90;
-    if(p.boss)power*=1.5;
+    if(p.boss)power*=1.5*(p.waveMul||1);
+    power*=p.edge;
     if(p.stack.length>=LAST){power*=1.5;tags.push("LAST STAND")}
     if(p.boost){power*=p.mult;p.boost--;tags.push("x"+p.mult)}
     if(p.banking){
@@ -216,7 +219,7 @@ function createGame(roster,customText,opts){
       p.keys++;
       if(!live&&!isCmd(v)){
         p.errs++;p.dirty=true;
-        if(g.time>=120)p.stack.push(pick());
+        if(g.time>=120&&!opts.waves)p.stack.push(pick());
         if(p.bank&&prev.startsWith("fir")&&"fire".startsWith(prev)){p.bank/=2;say(p,"fumbled! half lost")}
         if(p.hot&&prev&&p.hand.big.startsWith(prev)){overheat(p);p.hand=deal();clearTyped(p);return dropOrphans()}
       }
@@ -263,7 +266,7 @@ function createGame(roster,customText,opts){
     else if(!p.swapped&&o&&(p.stack.length>=10||(p.stack.length>=7&&p.stack.length-o.stack.length>=3))&&rnd()<.25+.6*s)word="swap";
     else if(!p.bombCool&&o&&!o.bomb&&rnd()<(o.stack.length>=7?.25:.03)+.12*s)word="bomb";
     else{
-      kind=p.bomb?"dig":incoming>=3&&rnd()<.7?"shield":p.stack.length&&(p.stack.length>=5||rnd()<.5)?"dig":rnd()<.15+.45*s?"big":"small";
+      kind=p.bomb&&p.stack.length?"dig":incoming>=3&&rnd()<.7?"shield":p.stack.length&&(p.stack.length>=5||rnd()<.5)?"dig":rnd()<.15+.45*s?"big":"small";
       word=kind==="dig"?p.stack[0]:p.hand[kind];
       if(!p.fogCool&&kind==="big"&&rnd()<.05+.3*s)fog(p);
     }
@@ -305,6 +308,14 @@ function createGame(roster,customText,opts){
 
   function knockOut(){
     for(const p of players)if(!p.dead&&p.stack.length>MAX){
+      if(opts.waves&&p.boss){
+        // survival: a beaten wave is replaced by a faster, harder one, and the team gets two rows back
+        g.wave++;p.stack=[];p.pending=[];p.bomb=null;p.armor=0;p.take=0;p.typed="";p.live=false;p.ai.plan=null;
+        p.wpm=Math.round(p.wpm*1.08);p.waveMul=1+.12*(g.wave-1);p.name="Wave "+g.wave;
+        fx("ko",p.i,p.i,1);say(p,"WAVE CLEARED");
+        for(const h of players)if(!h.dead&&h.team!==p.team)for(let k=0;k<2&&h.stack.length;k++)h.stack.shift();
+        continue;
+      }
       p.place=players.filter(o=>!o.dead).length;p.dead=true;p.typed="";p.live=false;p.pending=[];fx("ko",p.i,p.i,1);say(p,"KNOCKED OUT");
     }
     for(const p of players)if(!p.dead&&(p.target<0||players[p.target].dead))retarget(p);
@@ -341,11 +352,11 @@ function createGame(roster,customText,opts){
     leave(i){rec.push([g.steps,3,i]);const p=players[i];if(p&&opts.forfeit&&!p.dead){p.place=players.filter(o=>!o.dead).length;p.dead=true;p.typed="";p.live=false;p.pending=[];knockOut();return}
       if(p){p.bot=true;p.wpm=p.wpm||40;p.typed="";p.live=false;p.name+=" (bot)"}},
     // everything needed to play this match again: the seed, the roster and what people pressed
-    replay:()=>({v:1,seed,roster:roster0,words:customText||"",opts:{sharedBank:!!opts.sharedBank,letters:L,forfeit:!!opts.forfeit,mods:M},events:rec,steps:g.steps,time:g.time,winner:g.winner}),
+    replay:()=>({v:1,seed,roster:roster0,words:customText||"",opts:{sharedBank:!!opts.sharedBank,letters:L,forfeit:!!opts.forfeit,mods:M,waves:!!opts.waves},events:rec,steps:g.steps,time:g.time,winner:g.winner}),
     // what one person is allowed to see
     view(me){
-      return {time:g.time,over:g.over,winner:g.winner,fx:g.fx,hist:g.over?g.hist:undefined,players:players.map(p=>{
-        const o={i:p.i,name:p.name,team:p.team,boss:p.boss,watch:watchOf(p),stack:p.stack,bomb:p.bomb,pending:p.pending,dead:p.dead,place:p.place,target:p.target,
+      return {time:g.time,wave:opts.waves?g.wave:0,over:g.over,winner:g.winner,fx:g.fx,hist:g.over?g.hist:undefined,players:players.map(p=>{
+        const o={i:p.i,name:p.name,team:p.team,boss:p.boss,wave:opts.waves?g.wave:0,watch:watchOf(p),stack:p.stack,bomb:p.bomb,pending:p.pending,dead:p.dead,place:p.place,target:p.target,
           msg:p.msg,bank:p.bank,age:p.age,banking:p.banking,armor:p.armor,hot:p.hot,cool:p.cool,mirCool:p.mirCool,bombCool:p.bombCool,fog:p.fog,fogCool:p.fogCool,
           swapped:p.swapped,boost:p.boost,mult:p.mult,chars:p.chars,combo:p.combo,wall:p.wall,mir:p.mir,msgn:p.msgn|0};
         if(p.i===me)Object.assign(o,{hand:p.hand,typed:p.typed,resets:p.resets,keys:p.keys,errs:p.errs,sent:p.sent,best:p.best});
@@ -359,8 +370,8 @@ function createGame(roster,customText,opts){
 // custom "A v B" is stored as one number: A*100+B, each side 1 to 8
 const split=s=>[Math.max(1,Math.min(8,(s/100)|0||3)),Math.max(1,Math.min(8,(s|0)%100||3))];
 const bossN=n=>Math.max(1,Math.min(4,n|0||1));
-function teamOf(mode,i,size){return mode==="boss"?(i<bossN(size)?0:1):mode==="custom"?(i<split(size)[0]?0:1):mode==="2v2"?(i<2?0:1):i}
-function sizeOf(mode,size){return mode==="boss"?bossN(size)+1:mode==="custom"?split(size).reduce((a,b)=>a+b):mode==="1v1"||mode==="ranked"||mode==="daily"?2:mode==="2v2"?4:Math.max(3,Math.min(16,size|0||8))}
+function teamOf(mode,i,size){return mode==="boss"||mode==="survival"?(i<bossN(size)?0:1):mode==="custom"?(i<split(size)[0]?0:1):mode==="2v2"?(i<2?0:1):i}
+function sizeOf(mode,size){return mode==="boss"||mode==="survival"?bossN(size)+1:mode==="custom"?split(size).reduce((a,b)=>a+b):mode==="1v1"||mode==="ranked"||mode==="daily"?2:mode==="2v2"?4:Math.max(3,Math.min(16,size|0||8))}
 
 const COOLS={wall:COOL,mirror:12,bomb:15,fog:10};
 function replayOf(data){
@@ -369,6 +380,13 @@ function replayOf(data){
   g.seek=n=>{feed();while(g.steps<n&&!g.over){g.tick(STEP);feed()}};
   return g;
 }
-const KF={split,createGame,replayOf,LAST,STEP,choices,watchOf,cleanList,teamOf,sizeOf,isCmd,heat,CMDS,MAX,BANKMAX,COOLS,DELAY,WINDOW};
+// handicap: a slower player gets an edge against a faster one (more damage out, less in), growing with the square of the speed gap
+function edgesFor(list){
+  return list.map(a=>{
+    const top=Math.max(0,...list.filter(b=>b.team!==a.team).map(b=>b.speed||0));
+    return a.speed>0&&top>a.speed?Math.min(3,Math.round(Math.pow(top/a.speed,2)*100)/100):1;
+  });
+}
+const KF={split,createGame,replayOf,edgesFor,LAST,STEP,choices,watchOf,cleanList,teamOf,sizeOf,isCmd,heat,CMDS,MAX,BANKMAX,COOLS,DELAY,WINDOW};
 if(typeof module!=="undefined")module.exports=KF;else root.KF=KF;
 })(this);

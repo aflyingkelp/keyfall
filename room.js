@@ -1,19 +1,26 @@
 // One online room: lobby and match. Used by server.js.
 (function(root){
 function createRoom(code,KF,onEmpty){
-const r={code,clients:[],mode:"1v1",size:8,shared:false,letters:false,mods:{rise:false,dark:false,decay:false},wpms:Array(16).fill(45),game:null,timer:null,count:0};
+const r={code,clients:[],mode:"1v1",size:8,shared:false,letters:false,handicap:false,mods:{rise:false,dark:false,decay:false},wpms:Array(16).fill(45),game:null,timer:null,count:0};
 const wpm=v=>Math.max(10,Math.min(250,v|0||45));
 function lobby(){
   const slots=Array(16).fill(null);for(const c of r.clients)slots[c.slot]=c.name;
-  for(const c of r.clients)c.send({t:"lobby",code:r.code,you:c.slot,host:r.clients[0]===c,mode:r.mode,size:r.size,shared:r.shared,letters:r.letters,mods:r.mods,wpms:r.wpms,slots});
+  for(const c of r.clients)c.send({t:"lobby",code:r.code,you:c.slot,host:r.clients[0]===c,mode:r.mode,size:r.size,shared:r.shared,letters:r.letters,handicap:r.handicap,edges:edges(),mods:r.mods,wpms:r.wpms,slots});
 }
 const freeSlot=n=>{for(let i=0;i<n;i++)if(!r.clients.some(c=>c.slot===i))return i;return -1};
-function join(c,name){
+const fair=()=>r.handicap&&!["boss","survival"].includes(r.mode);
+// each slot's speed: a person's recent average, or the bot's setting
+function edges(){
+  const n=KF.sizeOf(r.mode,r.size);
+  if(!fair())return null;
+  return KF.edgesFor(Array.from({length:n},(_,i)=>{const c=r.clients.find(x=>x.slot===i);return {team:KF.teamOf(r.mode,i,r.size),speed:c?c.wpm:r.wpms[i]}}));
+}
+function join(c,name,wpm){
   if(r.clients.includes(c))return;
   if(r.game)return c.send({t:"err",msg:"That room is mid-match. Try again in a minute."});
   const slot=freeSlot(KF.sizeOf(r.mode,r.size));
   if(slot<0)return c.send({t:"err",msg:"That room is full."});
-  c.slot=slot;c.name=String(name||"").trim().slice(0,14)||"Player "+(slot+1);r.clients.push(c);
+  c.slot=slot;c.wpm=Math.max(10,Math.min(250,+wpm||45));c.name=String(name||"").trim().slice(0,22)||"Player "+(slot+1);r.clients.push(c);
   lobby();
 }
 const stop=()=>{clearInterval(r.timer);r.game=null};
@@ -39,8 +46,8 @@ function handle(c,m){
     if(s>=0&&s<n&&!r.clients.some(o=>o.slot===s))c.slot=s;
   }else if(r.clients[0]!==c)return;
   else if(m.t==="set"){
-    const mode=["1v1","2v2","royale","custom","boss"].includes(m.mode)?m.mode:"1v1",size=mode==="custom"?KF.split(m.size).reduce((x,y)=>x*100+y):mode==="boss"?Math.max(1,Math.min(4,m.size|0||1)):KF.sizeOf("royale",m.size);
-    r.shared=!!m.shared;r.letters=!!m.letters;
+    const mode=["1v1","2v2","royale","custom","boss","survival"].includes(m.mode)?m.mode:"1v1",size=mode==="custom"?KF.split(m.size).reduce((x,y)=>x*100+y):mode==="boss"||mode==="survival"?Math.max(1,Math.min(4,m.size|0||1)):KF.sizeOf("royale",m.size);
+    r.shared=!!m.shared;r.letters=!!m.letters;r.handicap=!!m.handicap;
     r.mods={rise:!!(m.mods&&m.mods.rise),dark:!!(m.mods&&m.mods.dark),decay:!!(m.mods&&m.mods.decay)};
     const next=KF.sizeOf(mode,size);
     if(r.clients.length>next)c.send({t:"err",msg:"Too many people in the room for that mode."});
@@ -62,12 +69,13 @@ function broadcast(){
   }
 }
 function start(words,forfeit){
+  const edgeList=edges();
   const roster=Array.from({length:KF.sizeOf(r.mode,r.size)},(_,i)=>{
     const person=r.clients.find(c=>c.slot===i);
-    const boss=r.mode==="boss"&&i===KF.sizeOf(r.mode,r.size)-1;
-    return {name:person?person.name:boss?"Boss":"Bot "+(i+1),team:KF.teamOf(r.mode,i,r.size),wpm:person?0:r.wpms[i],boss};
+    const boss=(r.mode==="boss"||r.mode==="survival")&&i===KF.sizeOf(r.mode,r.size)-1;
+    return {name:person?person.name:boss?(r.mode==="survival"?"Wave 1":"Boss"):"Bot "+(i+1),team:KF.teamOf(r.mode,i,r.size),wpm:person?0:r.wpms[i],boss,edge:edgeList?edgeList[i]:1};
   });
-  r.game=KF.createGame(roster,words,{sharedBank:r.shared,forfeit,letters:r.letters,mods:r.mods});r.count=3;
+  r.game=KF.createGame(roster,words,{sharedBank:r.shared,forfeit,letters:r.letters,mods:r.mods,waves:r.mode==="survival"});r.count=3;
   for(const c of r.clients)c.send({t:"start",me:c.slot});
   let last=Date.now();
   r.timer=setInterval(()=>{
